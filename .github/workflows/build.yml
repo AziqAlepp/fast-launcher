@@ -11,6 +11,14 @@ on:
       upstream_repo:
         description: Base launcher repo (owner/name)
         default: MojoLauncher/MojoLauncher
+      app_name:
+        description: App name shown on the phone
+        default: V Launcher
+      theme:
+        description: Launcher theme
+        type: choice
+        options: [green, purple, amoled, none]
+        default: green
       upstream_ref:
         description: Branch or tag (leave empty for the default branch)
         default: ""
@@ -32,6 +40,14 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+
+      - name: Print renderer code (diagnostic only)
+        run: |
+          grep -rn "ID_ZINK_PLUGIN\|ID_ANGLE_PLUGIN\|git.mojo.zink\|git.mojo.angle" --include=*.java --include=*.kt --include=*.xml --include=*.gradle . | head -40 || true
+          for f in $(grep -rl "RenderersList" --include=*.java --include=*.kt . | head -3); do
+            echo "=== $f"; sed -n '1,220p' "$f"
+          done
+          true
 
       - name: Add V Launcher code
         run: |
@@ -898,6 +914,21 @@ jobs:
                   BY_NAME.put("RBRACKET", 93); BY_NAME.put("GRAVE", 96);
               }
 
+
+              private static String[] NAMES_CACHE;
+
+              /** All key names, for pick lists. */
+              public static synchronized String[] names() {
+                  if (NAMES_CACHE == null) NAMES_CACHE = BY_NAME.keySet().toArray(new String[0]);
+                  return NAMES_CACHE;
+              }
+
+              public static int indexOf(String name) {
+                  String[] n = names();
+                  for (int i = 0; i < n.length; i++) if (n[i].equalsIgnoreCase(name)) return i;
+                  return 0;
+              }
+
               /** @return GLFW code or -1 when the name is unknown. */
               public static int parse(String name) {
                   if (name == null) return -1;
@@ -1277,11 +1308,9 @@ jobs:
 
           import android.app.Activity;
           import android.app.AlertDialog;
-          import android.text.InputType;
           import android.view.View;
           import android.widget.ArrayAdapter;
           import android.widget.Button;
-          import android.widget.CheckBox;
           import android.widget.EditText;
           import android.widget.LinearLayout;
           import android.widget.ScrollView;
@@ -1289,62 +1318,92 @@ jobs:
           import android.widget.TextView;
           import android.widget.Toast;
 
-          /** Editor for one V button: name, size, mode and a list of keys with delay/hold per key. */
+          /** Simple editor for one V button: pick keys from a list and a speed for each key. */
           final class VEditor {
               private VEditor() {}
 
+              static final String[] SPEED_LABELS = {"Sangat laju", "Laju", "Biasa", "Perlahan", "Sangat perlahan"};
+              static final int[] SPEED_DELAY = {0, 30, 80, 200, 400};
+              static final int[] SPEED_HOLD = {20, 40, 80, 150, 300};
+              static final String[] SIZE_LABELS = {"Kecil", "Sederhana", "Besar", "Sangat besar"};
+              static final int[] SIZE_DP = {44, 56, 72, 96};
+
+              static int speedIndex(VButton.VKey k) {
+                  int best = 2, bd = Integer.MAX_VALUE;
+                  for (int i = 0; i < SPEED_DELAY.length; i++) {
+                      int d = Math.abs(k.delayMs - SPEED_DELAY[i]) + Math.abs(k.holdMs - SPEED_HOLD[i]);
+                      if (d < bd) { bd = d; best = i; }
+                  }
+                  return best;
+              }
+
+              static int sizeIndex(int dp) {
+                  int best = 1, bd = Integer.MAX_VALUE;
+                  for (int i = 0; i < SIZE_DP.length; i++) {
+                      int d = Math.abs(dp - SIZE_DP[i]);
+                      if (d < bd) { bd = d; best = i; }
+                  }
+                  return best;
+              }
+
+              private static Spinner spinner(Activity a, String[] items, int sel, float weight) {
+                  Spinner s = new Spinner(a);
+                  s.setAdapter(new ArrayAdapter<>(a, android.R.layout.simple_spinner_dropdown_item, items));
+                  s.setSelection(sel);
+                  if (weight > 0) s.setLayoutParams(new LinearLayout.LayoutParams(0, -2, weight));
+                  return s;
+              }
+
               static void show(final Activity a, final VButton b, final boolean isNew) {
-                  int p = VGameOverlay.dp(a, 16);
+                  int p = VUi.dp(a, 16);
                   LinearLayout ll = new LinearLayout(a);
                   ll.setOrientation(LinearLayout.VERTICAL);
                   ll.setPadding(p, p, p, p);
 
                   final EditText name = new EditText(a);
-                  name.setHint("Button name");
+                  name.setHint("Nama butang");
                   name.setText(b.name);
                   name.setSingleLine(true);
                   ll.addView(name);
 
-                  final EditText size = new EditText(a);
-                  size.setHint("Size (dp)");
-                  size.setInputType(InputType.TYPE_CLASS_NUMBER);
-                  size.setText(String.valueOf(b.sizeDp));
+                  TextView t1 = new TextView(a);
+                  t1.setText("Saiz butang");
+                  ll.addView(t1);
+                  final Spinner size = spinner(a, SIZE_LABELS, sizeIndex(b.sizeDp), 0);
                   ll.addView(size);
 
-                  final Spinner mode = new Spinner(a);
-                  mode.setAdapter(new ArrayAdapter<>(a, android.R.layout.simple_spinner_dropdown_item,
-                          new String[]{"Play keys once (sequence)", "Loop while held", "Hold all keys while pressed"}));
-                  mode.setSelection(b.mode);
+                  TextView t2 = new TextView(a);
+                  t2.setText("Cara guna");
+                  ll.addView(t2);
+                  final Spinner mode = spinner(a, new String[]{
+                          "Tekan sekali: main semua key ikut turutan",
+                          "Ulang selagi ditekan",
+                          "Tahan semua key selagi ditekan"}, b.mode, 0);
                   ll.addView(mode);
 
                   TextView hdr = new TextView(a);
-                  hdr.setText("Key  |  delay ms (before key)  |  hold ms");
+                  hdr.setText("\nKey  +  kelajuan setiap key");
                   ll.addView(hdr);
 
                   final LinearLayout keys = new LinearLayout(a);
                   keys.setOrientation(LinearLayout.VERTICAL);
                   ll.addView(keys);
-                  for (VButton.VKey k : b.keys) keys.addView(row(a, keys, k));
+                  for (VButton.VKey k : b.keys) keys.addView(row(a, keys, k.name, speedIndex(k)));
 
                   Button addKey = new Button(a);
-                  addKey.setText("+ Add key");
+                  addKey.setText("+ Tambah key");
                   addKey.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) { keys.addView(row(a, keys, new VButton.VKey("W", 0, 50))); }
+                      @Override public void onClick(View v) { keys.addView(row(a, keys, "W", 2)); }
                   });
                   ll.addView(addKey);
 
-                  TextView tip = new TextView(a);
-                  tip.setTextSize(10);
-                  tip.setText("Key names: A-Z, 0-9, F1-F12, SPACE, ENTER, ESC, TAB, BACKSPACE, arrows (UP/DOWN/LEFT/RIGHT), LSHIFT, LCTRL, LALT, SLASH ...");
-                  ll.addView(tip);
-
                   ScrollView sv = new ScrollView(a);
                   sv.addView(ll);
-                  final AlertDialog d = new AlertDialog.Builder(a).setTitle("V button")
+                  final AlertDialog d = new AlertDialog.Builder(a).setTitle("Butang V")
                           .setView(sv)
-                          .setPositiveButton("Save", null)
-                          .setNegativeButton("Cancel", null)
-                          .setNeutralButton("Delete", null)
+                          .setPositiveButton("Simpan", null)
+                          .setNegativeButton("Batal", null)
+                          .setNeutralButton("Padam", null)
                           .create();
                   d.show();
 
@@ -1352,18 +1411,14 @@ jobs:
                       @Override public void onClick(View v) {
                           java.util.List<VButton.VKey> out = new java.util.ArrayList<>();
                           for (int i = 0; i < keys.getChildCount(); i++) {
-                              EditText[] f = (EditText[]) keys.getChildAt(i).getTag();
-                              String kn = f[0].getText().toString().trim();
-                              if (Keys.parse(kn) < 0) {
-                                  Toast.makeText(a, "Unknown key: " + kn, Toast.LENGTH_SHORT).show();
-                                  return;
-                              }
-                              out.add(new VButton.VKey(kn.toUpperCase(), num(f[1], 0), Math.max(10, num(f[2], 50))));
+                              Spinner[] f = (Spinner[]) keys.getChildAt(i).getTag();
+                              int sp = f[1].getSelectedItemPosition();
+                              out.add(new VButton.VKey((String) f[0].getSelectedItem(), SPEED_DELAY[sp], SPEED_HOLD[sp]));
                           }
-                          if (out.isEmpty()) { Toast.makeText(a, "Add at least one key", Toast.LENGTH_SHORT).show(); return; }
+                          if (out.isEmpty()) { Toast.makeText(a, "Tambah sekurang-kurangnya satu key", Toast.LENGTH_SHORT).show(); return; }
                           String nm = name.getText().toString().trim();
                           b.name = nm.isEmpty() ? "Btn" : nm;
-                          b.sizeDp = Math.min(160, Math.max(32, num(size, 56)));
+                          b.sizeDp = SIZE_DP[size.getSelectedItemPosition()];
                           b.mode = mode.getSelectedItemPosition();
                           b.keys = out;
                           VGameOverlay.save(a);
@@ -1380,41 +1435,24 @@ jobs:
                       }
                   });
                   d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          d.dismiss();
-                      }
+                      @Override public void onClick(View v) { d.dismiss(); }
                   });
               }
 
-              private static int num(EditText e, int def) {
-                  try { return Integer.parseInt(e.getText().toString().trim()); } catch (Exception x) { return def; }
-              }
-
-              private static EditText field(Activity a, String hint, String text, boolean number, float weight) {
-                  EditText e = new EditText(a);
-                  e.setHint(hint);
-                  e.setText(text);
-                  e.setSingleLine(true);
-                  if (number) e.setInputType(InputType.TYPE_CLASS_NUMBER);
-                  else e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS);
-                  e.setLayoutParams(new LinearLayout.LayoutParams(0, -2, weight));
-                  return e;
-              }
-
-              private static View row(Activity a, final LinearLayout parent, VButton.VKey k) {
+              private static View row(Activity a, final LinearLayout parent, String keyName, int speed) {
                   final LinearLayout r = new LinearLayout(a);
                   r.setOrientation(LinearLayout.HORIZONTAL);
-                  EditText n = field(a, "key", k.name, false, 1.2f);
-                  EditText dl = field(a, "delay", String.valueOf(k.delayMs), true, 1f);
-                  EditText hd = field(a, "hold", String.valueOf(k.holdMs), true, 1f);
-                  r.addView(n); r.addView(dl); r.addView(hd);
+                  Spinner k = spinner(a, Keys.names(), Keys.indexOf(keyName), 1f);
+                  Spinner sp = spinner(a, SPEED_LABELS, speed, 1.3f);
+                  r.addView(k);
+                  r.addView(sp);
                   Button x = new Button(a);
                   x.setText("x");
                   x.setOnClickListener(new View.OnClickListener() {
                       @Override public void onClick(View v) { parent.removeView(r); }
                   });
                   r.addView(x);
-                  r.setTag(new EditText[]{n, dl, hd});
+                  r.setTag(new Spinner[]{k, sp});
                   return r;
               }
           }
@@ -1631,7 +1669,7 @@ jobs:
                           v.setGravity(Gravity.CENTER);
                           v.setTextColor(0xFFFFFFFF);
                           v.setTextSize(16);
-                          v.setBackground(VUi.circle(a, 0xCC5826AA));
+                          v.setBackground(VUi.circle(a, 0xCC1F8F52));
                           VUi.draggable(v, new Runnable() {
                               @Override public void run() { a.startActivity(new Intent(a, VSettingsActivity.class)); }
                           });
@@ -1752,70 +1790,93 @@ jobs:
               private VMenu() {}
 
               static void show(final Activity a) {
-                  int p = VUi.dp(a, 16);
-                  LinearLayout ll = new LinearLayout(a);
-                  ll.setOrientation(LinearLayout.VERTICAL);
-                  ll.setPadding(p, p, p, p);
-
-                  CheckBox chat = new CheckBox(a);
-                  chat.setText("Chat bar at top centre");
-                  chat.setChecked(VPrefs.chat());
-                  chat.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) {
-                          VPrefs.setChat(a, on);
-                          if (!on) ChatMirror.close();
+                  final SharedPreferences sp = ProfileManager.own(a);
+                  String aspect = "Penuh";
+                  String saved = sp.getString("v_aspect", "off");
+                  for (int i = 0; i < ViewFitter.IDS.length; i++) if (ViewFitter.IDS[i].equals(saved)) aspect = ViewFitter.LABELS[i];
+                  final String[] items = {
+                      "Butang V (tambah / ubah)",
+                      "Bar chat: " + (VPrefs.chat() ? "HIDUP" : "MATI"),
+                      "Seret butang V: " + (VGameOverlay.editMode ? "HIDUP" : "MATI"),
+                      "Paparan: " + aspect,
+                      "Boost FPS: " + (sp.getBoolean("v_boost", true) ? "HIDUP" : "MATI"),
+                      "Tutup"
+                  };
+                  new AlertDialog.Builder(a).setTitle("Menu V").setItems(items, new android.content.DialogInterface.OnClickListener() {
+                      @Override public void onClick(android.content.DialogInterface d, int which) {
+                          switch (which) {
+                              case 0: buttons(a); break;
+                              case 1:
+                                  VPrefs.setChat(a, !VPrefs.chat());
+                                  if (!VPrefs.chat()) ChatMirror.close();
+                                  show(a); break;
+                              case 2: VGameOverlay.editMode = !VGameOverlay.editMode; show(a); break;
+                              case 3: aspect(a); break;
+                              case 4: sp.edit().putBoolean("v_boost", !sp.getBoolean("v_boost", true)).apply(); show(a); break;
+                              default: break;
+                          }
                       }
-                  });
-                  ll.addView(chat);
+                  }).show();
+              }
 
-                  CheckBox edit = new CheckBox(a);
-                  edit.setText("Edit mode (drag V buttons, tap to edit)");
-                  edit.setChecked(VGameOverlay.editMode);
-                  edit.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { VGameOverlay.editMode = on; }
-                  });
-                  ll.addView(edit);
+              private static void buttons(final Activity a) {
+                  java.util.List<String> names = new java.util.ArrayList<>();
+                  names.add("+ Tambah butang V");
+                  for (VButton b : VGameOverlay.buttons) names.add(b.name + "  (" + b.keys.size() + " key)");
+                  new AlertDialog.Builder(a).setTitle("Butang V")
+                      .setItems(names.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
+                          @Override public void onClick(android.content.DialogInterface d, int which) {
+                              if (which == 0) {
+                                  VButton nb = new VButton();
+                                  nb.name = "B" + (VGameOverlay.buttons.size() + 1);
+                                  nb.keys.add(new VButton.VKey("W", 80, 80));
+                                  VGameOverlay.buttons.add(nb);
+                                  VGameOverlay.save(a);
+                                  VGameOverlay.rebuild(a);
+                                  VEditor.show(a, nb, true);
+                              } else {
+                                  VEditor.show(a, VGameOverlay.buttons.get(which - 1), false);
+                              }
+                          }
+                      })
+                      .setNegativeButton("Kembali", new android.content.DialogInterface.OnClickListener() {
+                          @Override public void onClick(android.content.DialogInterface d, int w) { show(a); }
+                      }).show();
+              }
 
-                  Button add = new Button(a);
-                  add.setText("+ Add V button");
-                  ll.addView(add);
+              private static void aspect(final Activity a) {
+                  final SharedPreferences sp = ProfileManager.own(a);
+                  int cur = 0;
+                  String saved = sp.getString("v_aspect", "off");
+                  for (int i = 0; i < ViewFitter.IDS.length; i++) if (ViewFitter.IDS[i].equals(saved)) cur = i;
+                  new AlertDialog.Builder(a).setTitle("Paparan (macam PC)")
+                      .setSingleChoiceItems(ViewFitter.LABELS, cur, new android.content.DialogInterface.OnClickListener() {
+                          @Override public void onClick(android.content.DialogInterface d, int which) {
+                              String id = ViewFitter.IDS[which];
+                              d.dismiss();
+                              if (id.equals("custom")) { customRatio(a); return; }
+                              sp.edit().putString("v_aspect", id).apply();
+                              ViewFitter.apply(a);
+                              show(a);
+                          }
+                      }).show();
+              }
 
-                  TextView head = new TextView(a);
-                  head.setText("Your V buttons:");
-                  ll.addView(head);
-                  for (final VButton b : VGameOverlay.buttons) {
-                      Button row = new Button(a);
-                      row.setText(b.name + "  (" + b.keys.size() + " keys)");
-                      row.setOnClickListener(new View.OnClickListener() {
-                          @Override public void onClick(View v) { VEditor.show(a, b, false); }
-                      });
-                      ll.addView(row);
-                  }
-
-                  ll.addView(options(a));
-
-                  TextView st = new TextView(a);
-                  st.setTextSize(10);
-                  st.setText("Key API: " + KeyBridge.status() + "\nView: " + ViewFitter.status);
-                  ll.addView(st);
-
-                  ScrollView sv = new ScrollView(a);
-                  sv.addView(ll);
-                  final AlertDialog d = new AlertDialog.Builder(a).setTitle("V Menu").setView(sv)
-                          .setPositiveButton("Close", null).create();
-                  add.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          VButton nb = new VButton();
-                          nb.name = "B" + (VGameOverlay.buttons.size() + 1);
-                          nb.keys.add(new VButton.VKey("W", 0, 50));
-                          VGameOverlay.buttons.add(nb);
-                          VGameOverlay.save(a);
-                          VGameOverlay.rebuild(a);
-                          d.dismiss();
-                          VEditor.show(a, nb, true);
-                      }
-                  });
-                  d.show();
+              private static void customRatio(final Activity a) {
+                  final EditText et = new EditText(a);
+                  et.setHint("Contoh: 2.0 atau 18:9");
+                  et.setSingleLine(true);
+                  new AlertDialog.Builder(a).setTitle("Nisbah sendiri").setView(et)
+                      .setPositiveButton("OK", new android.content.DialogInterface.OnClickListener() {
+                          @Override public void onClick(android.content.DialogInterface d, int w) {
+                              float r = ViewFitter.parseRatio(et.getText().toString());
+                              if (r < 0) { Toast.makeText(a, "Nisbah tidak sah", Toast.LENGTH_SHORT).show(); return; }
+                              ProfileManager.own(a).edit().putString("v_aspect", "custom").putFloat("v_aspect_custom", r)
+                                  .putString("v_aspect_custom_text", et.getText().toString()).apply();
+                              ViewFitter.apply(a);
+                              show(a);
+                          }
+                      }).setNegativeButton("Batal", null).show();
               }
 
               /** Shared option block: view/aspect ratio, boost, V button look. Also used by V Settings. */
@@ -2076,13 +2137,11 @@ jobs:
                   loader.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
                           new String[]{"fabric", "quilt", "forge", "neoforge"}));
                   root.addView(loader);
-                  final CheckBox renderer = new CheckBox(this);
-                  renderer.setText("Apply suggested renderer (experimental)");
                   final CheckBox opts = new CheckBox(this);
                   opts.setText("Write options.txt (overwrites)");
                   final CheckBox mods = new CheckBox(this);
                   mods.setText("Install optimization mods");
-                  root.addView(renderer); root.addView(opts); root.addView(mods);
+                  root.addView(opts); root.addView(mods);
 
                   log = new TextView(this);
                   Button apply = new Button(this);
@@ -2095,7 +2154,7 @@ jobs:
                           final String ld = (String) loader.getSelectedItem();
                           own.edit().putString("mc_version", mc).putString("game_dir", gameDir.getAbsolutePath()).apply();
                           try {
-                              ProfileManager.applyToLauncher(VSettingsActivity.this, tier, renderer.isChecked());
+                              ProfileManager.applyToLauncher(VSettingsActivity.this, tier, false);
                               log.setText("Applied " + tier.id + " (RAM + JVM args)\n");
                               if (opts.isChecked()) {
                                   ProfileManager.writeOptions(VSettingsActivity.this, tier, gameDir);
@@ -2129,7 +2188,9 @@ jobs:
                   root.addView(one);
                   root.addView(log);
 
+                  title.setTextColor(0xFF3DDC84);
                   ScrollView sc = new ScrollView(this);
+                  sc.setBackgroundColor(0xFF0B1410);
                   sc.addView(root);
                   setContentView(sc);
               }
@@ -2222,7 +2283,7 @@ jobs:
                   GradientDrawable g = new GradientDrawable();
                   g.setShape(GradientDrawable.OVAL);
                   g.setColor(fill);
-                  g.setStroke(dp(c, 2), 0xCCFFFFFF);
+                  g.setStroke(dp(c, 2), 0xCC3DDC84);
                   return g;
               }
 
@@ -2447,7 +2508,9 @@ jobs:
           python3 /tmp/v_patch.py
           echo "V Launcher sources added to $APP_DIR"
 
-      - name: Rebrand as V Launcher (own package ID, separate from MJ Launcher)
+      - name: Rebrand app (own package ID and name, separate from MJ Launcher)
+        env:
+          APP_NAME: ${{ inputs.app_name || 'V Launcher' }}
         run: |
           set -euo pipefail
           APP_DIR=$(echo "${APP_MODULE#:}" | tr ':' '/')
@@ -2458,10 +2521,75 @@ jobs:
           sed -i -E "s/(applicationId[[:space:]]*=?[[:space:]]*)'[^']*'/\1'com.vlauncher.app'/" "$G"
           echo "After:"; grep -n "applicationId" "$G" || true
           grep -q "com.vlauncher.app" "$G" || echo "WARNING: applicationId not changed (defined elsewhere?)"
-          for f in $(grep -rl 'name="app_name"' "$APP_DIR/src/main/res" --include=strings.xml 2>/dev/null || true); do
-            sed -i -E 's|(<string name="app_name"[^>]*>)[^<]*(</string>)|\1V Launcher\2|' "$f"
-          done
-          grep -rn 'name="app_name"' "$APP_DIR/src/main/res/values/strings.xml" || echo "WARNING: app_name not found"
+          python3 - "$APP_DIR" "$APP_NAME" <<'FL_PY'
+          import re, sys, glob
+          from xml.sax.saxutils import escape
+          app_dir, name = sys.argv[1], sys.argv[2]
+          attr = escape(name, {'"': '&quot;'})
+          mp = app_dir + '/src/main/AndroidManifest.xml'
+          s = open(mp, encoding='utf-8').read()
+          def setlabel(m):
+              tag = m.group(0)
+              if re.search(r'android:label="[^"]*"', tag):
+                  return re.sub(r'android:label="[^"]*"', lambda _: 'android:label="%s"' % attr, tag, count=1)
+              return tag[:-1] + ' android:label="%s">' % attr
+          s = re.sub(r'<application\b[^>]*>', setlabel, s, count=1)
+          s = re.sub(r'<activity\b[^>]*LauncherActivity[^>]*>', setlabel, s, count=1)
+          open(mp, 'w', encoding='utf-8').write(s)
+          sval = escape(name).replace("'", "\\'")
+          n = 0
+          for f in glob.glob(app_dir + '/src/main/res/values*/*.xml'):
+              t = open(f, encoding='utf-8').read()
+              t2 = re.sub(r'(<string\s+name="app_name"[^>]*>)[^<]*(</string>)', lambda m: m.group(1) + sval + m.group(2), t)
+              if t2 != t:
+                  open(f, 'w', encoding='utf-8').write(t2)
+                  n += 1
+          print('App name set to', name, '| manifest labels + app_name strings in', n, 'files')
+          FL_PY
+
+      - name: Apply launcher theme
+        env:
+          THEME: ${{ inputs.theme || 'green' }}
+        run: |
+          set -euo pipefail
+          if [ "$THEME" = "none" ]; then echo "Theme: none"; exit 0; fi
+          APP_DIR=$(echo "${APP_MODULE#:}" | tr ':' '/')
+          case "$THEME" in
+            purple) BG=120E1F; BAR=1A1430; ST=0E0A18; OV=2E2450; MINE=C7A6FF; ACC=9B6BFF; PRIM=191330; BTN=2D2354; FLT=1E1838 ;;
+            amoled) BG=000000; BAR=080808; ST=000000; OV=1C1C1C; MINE=6CCBFF; ACC=2EA8FF; PRIM=000000; BTN=14202B; FLT=0B0B0B ;;
+            *)      BG=0B1410; BAR=101C16; ST=0A110D; OV=1E3328; MINE=7CFFB2; ACC=3DDC84; PRIM=0F1F17; BTN=1E3B2C; FLT=14241B ;;
+          esac
+          mkdir -p "$APP_DIR/src/main/res/values-v21"
+          cat > "$APP_DIR/src/main/res/values-v21/vl_theme.xml" <<EOF
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="background_app">#ff$BG</color>
+              <color name="background_bottom_bar">#ff$BAR</color>
+              <color name="background_status_bar">#ff$ST</color>
+              <color name="background_overlay">#ff$OV</color>
+              <color name="minebutton_color">#ff$MINE</color>
+              <color name="accent_material_dark">#ff$ACC</color>
+              <color name="accent_material_light">#ff$ACC</color>
+              <color name="preference_fallback_accent_color">#ff$ACC</color>
+              <color name="primary_material_dark">#ff$PRIM</color>
+              <color name="primary_dark_material_dark">#ff$ST</color>
+              <color name="button_material_dark">#ff$BTN</color>
+              <color name="background_floating_material_dark">#ff$FLT</color>
+              <color name="background_material_dark">#ff$BG</color>
+              <color name="highlighted_text_material_dark">#66$ACC</color>
+              <color name="ripple_material_dark">#33$ACC</color>
+          </resources>
+          EOF
+          echo "Theme $THEME written:"; cat "$APP_DIR/src/main/res/values-v21/vl_theme.xml"
+
+      - name: Download renderer plugins (Zink, ANGLE)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p plugins
+          gh release download -R MojoLauncher/ZinkPlugin -p '*.apk' -D plugins --clobber || echo "Zink plugin: not downloaded"
+          gh release download -R MojoLauncher/AnglePlugin -p '*.apk' -D plugins --clobber || echo "ANGLE plugin: not downloaded"
+          ls -l plugins || true
 
       - name: Build debug APK
         run: |
@@ -2479,6 +2607,7 @@ jobs:
           name: VLauncher-debug-apk
           path: |
             **/build/outputs/apk/**/*.apk
+            plugins/*.apk
           if-no-files-found: error
 
       - name: Publish APK to Releases (easy download on phone)
@@ -2489,3 +2618,4 @@ jobs:
           prerelease: true
           files: |
             **/build/outputs/apk/**/*.apk
+            plugins/*.apk
