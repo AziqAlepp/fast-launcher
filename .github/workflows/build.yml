@@ -538,10 +538,18 @@ jobs:
           if [ "${{ inputs.abi || 'arm64-v8a' }}" != "all" ]; then ABI_ARG="-Pandroid.injected.build.abi=${{ inputs.abi || 'arm64-v8a' }}"; fi
           ./gradlew "${APP_MODULE}:assembleDebug" --stacktrace $ABI_ARG
 
-      - name: List built APKs
+      - name: Pick one APK
         run: |
-          echo "== APK files =="
-          find . -name "*.apk" -not -path "./.git/*" -exec ls -lh {} \;
+          set -euo pipefail
+          mkdir -p dist
+          APKS=$(find . -path ./dist -prune -o -name "*.apk" -path "*build/outputs/apk*" -print)
+          echo "Built APKs:"; echo "$APKS"
+          PICK=$(echo "$APKS" | grep -i arm64 | head -n1 || true)
+          [ -n "$PICK" ] || PICK=$(echo "$APKS" | grep -i universal | head -n1 || true)
+          [ -n "$PICK" ] || PICK=$(echo "$APKS" | head -n1 || true)
+          [ -n "$PICK" ] || { echo "No APK found"; exit 1; }
+          cp "$PICK" dist/V-Client.apk
+          echo "Using: $PICK"; ls -lh dist
 
       - name: Upload diagnostics
         if: always()
@@ -555,15 +563,13 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: VClient-debug-apk
-          path: |
-            **/build/outputs/apk/**/*.apk
+          path: dist/V-Client.apk
           if-no-files-found: error
 
       - name: Publish APK to Releases (easy download on phone)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: vclient-${{ github.run_number }}
-          name: V Client build ${{ github.run_number }}
+          tag_name: vclient-latest
+          name: V Client (latest)
           prerelease: true
-          files: |
-            **/build/outputs/apk/**/*.apk
+          files: dist/V-Client.apk
