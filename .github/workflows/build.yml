@@ -46,6 +46,23 @@ jobs:
           mkdir -p ~/.gradle
           printf 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g\nkotlin.daemon.jvmargs=-Xmx3g\norg.gradle.parallel=true\n' >> ~/.gradle/gradle.properties
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Rust toolchain for PetLib (Android targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - name: Install cargo-ndk only if the project uses it
+        run: |
+          if grep -rqs "cargo-ndk\|cargo ndk" --include=*.kts --include=*.gradle --include=*.toml --include=*.properties .; then
+            cargo install cargo-ndk --locked
+          else
+            echo "cargo-ndk not used"
+          fi
+
       - name: Detect app module
         run: |
           set -euo pipefail
@@ -537,7 +554,15 @@ jobs:
           chmod +x gradlew
           ABI_ARG=""
           if [ "${{ inputs.abi || 'arm64-v8a' }}" != "all" ]; then ABI_ARG="-Pandroid.injected.build.abi=${{ inputs.abi || 'arm64-v8a' }}"; fi
-          ./gradlew "${APP_MODULE}:assembleDebug" --stacktrace $ABI_ARG
+          ./gradlew "${APP_MODULE}:assembleDebug" --stacktrace $ABI_ARG 2>&1 | tee build.log
+
+      - name: Show build errors (short)
+        if: failure()
+        run: |
+          echo "=== What went wrong ==="
+          grep -n -A30 "What went wrong" build.log | head -90 || true
+          echo "=== Compiler / task errors ==="
+          grep -n "error:\|^e: \|FAILED" build.log | head -40 || true
 
       - name: Pick one APK
         run: |
@@ -551,6 +576,14 @@ jobs:
           [ -n "$PICK" ] || { echo "No APK found"; exit 1; }
           cp "$PICK" dist/V-Client.apk
           echo "Using: $PICK"; ls -lh dist
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VClient-build-log
+          path: build.log
+          if-no-files-found: ignore
 
       - name: Upload diagnostics
         if: always()
