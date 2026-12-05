@@ -49,6 +49,452 @@ jobs:
           echo "APP_MODULE=$MODULE" >> "$GITHUB_ENV"
           MANIFEST="$APP_DIR/src/main/AndroidManifest.xml"
           [ -f "$MANIFEST" ] || { echo "Manifest not found: $MANIFEST"; find "$APP_DIR" -name AndroidManifest.xml | head; exit 1; }
+          mkdir -p "$APP_DIR/src/main/res/mipmap-nodpi"
+          base64 -d > "$APP_DIR/src/main/res/mipmap-nodpi/vl_ic.png" <<'FL_B64'
+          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
+          FL_B64
           mkdir -p "$(dirname "$APP_DIR/src/main/assets/presets/options_balanced.txt")"
           cat > "$APP_DIR/src/main/assets/presets/options_balanced.txt" <<'FL_EOF'
           renderDistance:8
@@ -200,6 +646,41 @@ jobs:
               }
           }
           FL_EOF
+          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ControlmapImport.java")"
+          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ControlmapImport.java" <<'FL_EOF'
+          package com.vlauncher.mod;
+
+          import org.json.JSONObject;
+
+          /** Recognises controlmap files from MJ Launcher, PojavLauncher and Zalith Launcher (Pojav-style JSON). */
+          final class ControlmapImport {
+              private ControlmapImport() {}
+
+              static final class Result {
+                  final boolean ok;
+                  final String message;
+                  Result(boolean ok, String message) { this.ok = ok; this.message = message; }
+              }
+
+              static Result inspect(String text) {
+                  try {
+                      JSONObject o = new JSONObject(text);
+                      if (o.has("mControlDataList")) {
+                          int n = o.getJSONArray("mControlDataList").length();
+                          int drawers = o.has("mDrawerDataList") ? o.getJSONArray("mDrawerDataList").length() : 0;
+                          int joys = o.has("mJoystickDataList") ? o.getJSONArray("mJoystickDataList").length() : 0;
+                          return new Result(true, "Pojav/MJ/Zalith controlmap: " + n + " buttons, " + drawers + " drawers, " + joys + " joysticks");
+                      }
+                      if (o.has("layers") || o.has("styles") || o.has("controlLayout")) {
+                          return new Result(false, "This looks like a newer Zalith layout format that cannot be converted here. Export it as a Pojav-style controlmap first.");
+                      }
+                      return new Result(false, "Not a recognised controlmap (missing mControlDataList).");
+                  } catch (Exception e) {
+                      return new Result(false, "Not valid JSON: " + e.getMessage());
+                  }
+              }
+          }
+          FL_EOF
           mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/DeviceProfiler.java")"
           cat > "$APP_DIR/src/main/java/com/vlauncher/mod/DeviceProfiler.java" <<'FL_EOF'
           package com.vlauncher.mod;
@@ -276,6 +757,48 @@ jobs:
                       last = now;
                   }
                   Choreographer.getInstance().postFrameCallback(this);
+              }
+          }
+          FL_EOF
+          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/GameBoost.java")"
+          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/GameBoost.java" <<'FL_EOF'
+          package com.vlauncher.mod;
+
+          import android.app.Activity;
+          import android.content.Context;
+          import android.os.Build;
+          import android.os.PowerManager;
+          import android.view.Display;
+          import android.view.Window;
+          import android.view.WindowManager;
+
+          /** Runtime boosts for smoother gameplay: highest refresh rate, screen on, optional sustained mode. */
+          final class GameBoost {
+              private GameBoost() {}
+
+              static void apply(Activity a) {
+                  if (!ProfileManager.own(a).getBoolean("v_boost", true)) return;
+                  Window w = a.getWindow();
+                  try {
+                      w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                      if (Build.VERSION.SDK_INT >= 23) {
+                          Display d = w.getWindowManager().getDefaultDisplay();
+                          Display.Mode cur = d.getMode();
+                          Display.Mode best = cur;
+                          for (Display.Mode m : d.getSupportedModes()) {
+                              if (m.getPhysicalWidth() == cur.getPhysicalWidth()
+                                      && m.getPhysicalHeight() == cur.getPhysicalHeight()
+                                      && m.getRefreshRate() > best.getRefreshRate()) best = m;
+                          }
+                          WindowManager.LayoutParams lp = w.getAttributes();
+                          lp.preferredDisplayModeId = best.getModeId();
+                          w.setAttributes(lp);
+                      }
+                      if (Build.VERSION.SDK_INT >= 24 && ProfileManager.own(a).getBoolean("v_sustained", false)) {
+                          PowerManager pm = (PowerManager) a.getSystemService(Context.POWER_SERVICE);
+                          if (pm != null && pm.isSustainedPerformanceModeSupported()) w.setSustainedPerformanceMode(true);
+                      }
+                  } catch (Throwable ignored) {}
               }
           }
           FL_EOF
@@ -901,9 +1424,9 @@ jobs:
           package com.vlauncher.mod;
 
           import android.app.Activity;
-          import android.graphics.drawable.GradientDrawable;
           import android.util.DisplayMetrics;
           import android.view.Gravity;
+          import android.view.HapticFeedbackConstants;
           import android.view.MotionEvent;
           import android.view.View;
           import android.view.ViewGroup;
@@ -912,23 +1435,24 @@ jobs:
           import java.util.ArrayList;
           import java.util.List;
 
-          /** In-game layer: chat bar (top centre), floating V menu button and V buttons. */
+          /** Overlay for the game and the controlmap editor: chat bar, V menu button and V buttons. */
           final class VGameOverlay {
               private VGameOverlay() {}
               static final String TAG = "v_overlay_root";
               static boolean editMode;
               static List<VButton> buttons = new ArrayList<>();
+              /** Called after buttons change (used by the settings screen to refresh its list). */
+              static Runnable afterChange;
               private static FrameLayout layer;
 
-              static int dp(Activity a, int v) {
-                  return (int) (v * a.getResources().getDisplayMetrics().density + 0.5f);
-              }
+              static int dp(Activity a, int v) { return VUi.dp(a, v); }
 
-              static void attach(final Activity a) {
+              static void attach(final Activity a, boolean editor) {
                   ViewGroup content = a.findViewById(android.R.id.content);
                   if (content == null || content.findViewWithTag(TAG) != null) return;
                   FrameLayout root = new FrameLayout(a);
                   root.setTag(TAG);
+                  editMode = editor;
 
                   layer = new FrameLayout(a);
                   root.addView(layer, new FrameLayout.LayoutParams(-1, -1));
@@ -938,15 +1462,25 @@ jobs:
                       }
                   });
 
-                  ChatBar bar = new ChatBar(a);
-                  DisplayMetrics dm = a.getResources().getDisplayMetrics();
-                  bar.setMaxWidth((int) (dm.widthPixels * 0.7f));
-                  FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                  blp.topMargin = dp(a, 6);
-                  root.addView(bar, blp);
-                  ChatMirror.bind(bar);
+                  if (!editor) {
+                      ChatBar bar = new ChatBar(a);
+                      DisplayMetrics dm = a.getResources().getDisplayMetrics();
+                      bar.setMaxWidth((int) (dm.widthPixels * 0.7f));
+                      FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+                      blp.topMargin = dp(a, 6);
+                      root.addView(bar, blp);
+                      ChatMirror.bind(bar);
+                  }
 
-                  root.addView(makeToggle(a), new FrameLayout.LayoutParams(dp(a, 40), dp(a, 40), Gravity.TOP | Gravity.END));
+                  TextView toggle = new TextView(a);
+                  toggle.setText("V");
+                  toggle.setGravity(Gravity.CENTER);
+                  toggle.setTextColor(0xFFFFFFFF);
+                  toggle.setTextSize(16);
+                  toggle.setBackground(VUi.circle(a, 0x90000000));
+                  VUi.draggable(toggle, new Runnable() { @Override public void run() { VMenu.show(a); } });
+                  root.addView(toggle, new FrameLayout.LayoutParams(dp(a, 40), dp(a, 40), Gravity.TOP | Gravity.END));
+
                   content.addView(root, new FrameLayout.LayoutParams(-1, -1));
                   buttons = VButtonStore.load(a);
                   rebuild(a);
@@ -964,10 +1498,12 @@ jobs:
               }
 
               static void rebuild(Activity a) {
-                  if (layer == null) return;
-                  layer.removeAllViews();
-                  for (VButton b : buttons) layer.addView(makeButton(a, b));
-                  placeAll();
+                  if (layer != null) {
+                      layer.removeAllViews();
+                      for (VButton b : buttons) layer.addView(makeButton(a, b));
+                      placeAll();
+                  }
+                  if (afterChange != null) afterChange.run();
               }
 
               static void save(Activity a) { VButtonStore.save(a, buttons); }
@@ -984,49 +1520,17 @@ jobs:
                   }
               }
 
-              private static GradientDrawable circle(Activity a, int fill) {
-                  GradientDrawable g = new GradientDrawable();
-                  g.setShape(GradientDrawable.OVAL);
-                  g.setColor(fill);
-                  g.setStroke(dp(a, 2), 0xCCFFFFFF);
-                  return g;
-              }
-
-              private static View makeToggle(final Activity a) {
-                  final TextView v = new TextView(a);
-                  v.setText("V");
-                  v.setGravity(Gravity.CENTER);
-                  v.setTextColor(0xFFFFFFFF);
-                  v.setTextSize(16);
-                  v.setBackground(circle(a, 0x90000000));
-                  v.setOnTouchListener(new View.OnTouchListener() {
-                      float lx, ly, moved;
-                      @Override public boolean onTouch(View view, MotionEvent e) {
-                          switch (e.getActionMasked()) {
-                              case MotionEvent.ACTION_DOWN: lx = e.getRawX(); ly = e.getRawY(); moved = 0; return true;
-                              case MotionEvent.ACTION_MOVE:
-                                  float dx = e.getRawX() - lx, dy = e.getRawY() - ly;
-                                  view.setX(view.getX() + dx); view.setY(view.getY() + dy);
-                                  moved += Math.abs(dx) + Math.abs(dy); lx = e.getRawX(); ly = e.getRawY();
-                                  return true;
-                              case MotionEvent.ACTION_UP:
-                                  if (moved < dp(a, 8)) VMenu.show(a);
-                                  return true;
-                              default: return true;
-                          }
-                      }
-                  });
-                  return v;
-              }
-
               private static View makeButton(final Activity a, final VButton b) {
                   final TextView v = new TextView(a);
                   v.setText(b.name);
                   v.setGravity(Gravity.CENTER);
                   v.setTextColor(0xFFFFFFFF);
                   v.setTextSize(12);
-                  v.setBackground(circle(a, 0x80303030));
+                  v.setBackground(VUi.circle(a, 0x80303030));
                   v.setTag(b);
+                  final float base = Math.max(0.2f, ProfileManager.own(a).getInt("v_alpha", 85) / 100f);
+                  final boolean haptic = ProfileManager.own(a).getBoolean("v_haptic", true);
+                  v.setAlpha(base);
                   int s = dp(a, b.sizeDp);
                   v.setLayoutParams(new FrameLayout.LayoutParams(s, s));
                   final MacroRunner runner = new MacroRunner(b);
@@ -1053,9 +1557,13 @@ jobs:
                               }
                               return true;
                           }
-                          if (act == MotionEvent.ACTION_DOWN) { view.setAlpha(0.6f); runner.press(); }
-                          else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                              view.setAlpha(1f); runner.release();
+                          if (act == MotionEvent.ACTION_DOWN) {
+                              view.setAlpha(base * 0.6f);
+                              if (haptic) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                              runner.press();
+                          } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                              view.setAlpha(base);
+                              runner.release();
                           }
                           return true;
                       }
@@ -1070,41 +1578,82 @@ jobs:
 
           import android.app.Activity;
           import android.app.Application;
+          import android.content.Intent;
           import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
           import android.view.Gravity;
           import android.view.View;
           import android.view.ViewGroup;
           import android.widget.FrameLayout;
+          import android.widget.TextView;
 
-          /** Attaches the V overlay and FPS counter to the game activity. */
+          /** Attaches V features to the launcher, the controlmap editor and the game. */
           public class VHook implements Application.ActivityLifecycleCallbacks {
               private static final String FPS_TAG = "v_fps_overlay";
+              private static final String LAUNCHER_TAG = "v_launcher_btn";
+              private final Handler handler = new Handler(Looper.getMainLooper());
 
-              static boolean isGame(Activity a) {
+              static String kind(Activity a) {
                   String n = a.getClass().getSimpleName();
-                  return n.equals("GameActivity") || n.equals("MainActivity");
+                  if (n.equals("GameActivity") || n.equals("MainActivity")) return "game";
+                  if (n.equals("CustomControlsActivity")) return "editor";
+                  if (n.equals("LauncherActivity")) return "launcher";
+                  return "";
               }
 
-              @Override public void onActivityResumed(Activity a) {
-                  if (!isGame(a)) return;
+              @Override public void onActivityResumed(final Activity a) {
+                  String k = kind(a);
+                  if (k.isEmpty()) return;
                   ViewGroup content = a.findViewById(android.R.id.content);
                   if (content == null) return;
-                  if (ProfileManager.own(a).getBoolean("fps_overlay", false) && content.findViewWithTag(FPS_TAG) == null) {
-                      FpsOverlay o = new FpsOverlay(a);
-                      o.setTag(FPS_TAG);
-                      content.addView(o, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+                  if (k.equals("game")) {
+                      if (ProfileManager.own(a).getBoolean("fps_overlay", false) && content.findViewWithTag(FPS_TAG) == null) {
+                          FpsOverlay o = new FpsOverlay(a);
+                          o.setTag(FPS_TAG);
+                          content.addView(o, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
+                      }
+                      GameBoost.apply(a);
+                      if (VPrefs.mode()) {
+                          VGameOverlay.attach(a, false);
+                          long[] delays = {0, 400, 1500, 4000};
+                          for (long d : delays) {
+                              handler.postDelayed(new Runnable() { @Override public void run() { ViewFitter.apply(a); } }, d);
+                          }
+                      }
+                  } else if (k.equals("editor")) {
+                      if (VPrefs.mode()) VGameOverlay.attach(a, true);
+                  } else if (k.equals("launcher")) {
+                      if (content.findViewWithTag(LAUNCHER_TAG) == null) {
+                          TextView v = new TextView(a);
+                          v.setTag(LAUNCHER_TAG);
+                          v.setText("V");
+                          v.setGravity(Gravity.CENTER);
+                          v.setTextColor(0xFFFFFFFF);
+                          v.setTextSize(16);
+                          v.setBackground(VUi.circle(a, 0xCC5826AA));
+                          VUi.draggable(v, new Runnable() {
+                              @Override public void run() { a.startActivity(new Intent(a, VSettingsActivity.class)); }
+                          });
+                          FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(VUi.dp(a, 44), VUi.dp(a, 44),
+                                  Gravity.END | Gravity.CENTER_VERTICAL);
+                          lp.rightMargin = VUi.dp(a, 8);
+                          content.addView(v, lp);
+                      }
                   }
-                  if (VPrefs.mode()) VGameOverlay.attach(a);
               }
 
               @Override public void onActivityPaused(Activity a) {
-                  if (!isGame(a)) return;
+                  String k = kind(a);
+                  if (k.isEmpty()) return;
                   ViewGroup content = a.findViewById(android.R.id.content);
                   if (content != null) {
                       View v = content.findViewWithTag(FPS_TAG);
                       if (v != null) content.removeView(v);
+                      View l = content.findViewWithTag(LAUNCHER_TAG);
+                      if (l != null) content.removeView(l);
                   }
-                  VGameOverlay.detach(a);
+                  if (k.equals("game") || k.equals("editor")) VGameOverlay.detach(a);
               }
 
               @Override public void onActivityCreated(Activity a, Bundle b) {}
@@ -1183,21 +1732,27 @@ jobs:
 
           import android.app.Activity;
           import android.app.AlertDialog;
-          import android.content.DialogInterface;
+          import android.content.SharedPreferences;
           import android.view.View;
+          import android.widget.AdapterView;
+          import android.widget.ArrayAdapter;
           import android.widget.Button;
           import android.widget.CheckBox;
           import android.widget.CompoundButton;
+          import android.widget.EditText;
           import android.widget.LinearLayout;
           import android.widget.ScrollView;
+          import android.widget.SeekBar;
+          import android.widget.Spinner;
           import android.widget.TextView;
+          import android.widget.Toast;
 
-          /** The in-game "V menu" (special menu): chat bar toggle, edit mode, V buttons list. */
+          /** The V menu: opened in game, in the controlmap editor and from V Settings. */
           final class VMenu {
               private VMenu() {}
 
               static void show(final Activity a) {
-                  int p = VGameOverlay.dp(a, 16);
+                  int p = VUi.dp(a, 16);
                   LinearLayout ll = new LinearLayout(a);
                   ll.setOrientation(LinearLayout.VERTICAL);
                   ll.setPadding(p, p, p, p);
@@ -1214,7 +1769,7 @@ jobs:
                   ll.addView(chat);
 
                   CheckBox edit = new CheckBox(a);
-                  edit.setText("Edit mode (drag buttons, tap to edit)");
+                  edit.setText("Edit mode (drag V buttons, tap to edit)");
                   edit.setChecked(VGameOverlay.editMode);
                   edit.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                       @Override public void onCheckedChanged(CompoundButton b, boolean on) { VGameOverlay.editMode = on; }
@@ -1228,8 +1783,6 @@ jobs:
                   TextView head = new TextView(a);
                   head.setText("Your V buttons:");
                   ll.addView(head);
-
-                  final AlertDialog.Builder bld = new AlertDialog.Builder(a).setTitle("V Menu");
                   for (final VButton b : VGameOverlay.buttons) {
                       Button row = new Button(a);
                       row.setText(b.name + "  (" + b.keys.size() + " keys)");
@@ -1238,14 +1791,18 @@ jobs:
                       });
                       ll.addView(row);
                   }
+
+                  ll.addView(options(a));
+
                   TextView st = new TextView(a);
                   st.setTextSize(10);
-                  st.setText("Key API: " + KeyBridge.status());
+                  st.setText("Key API: " + KeyBridge.status() + "\nView: " + ViewFitter.status);
                   ll.addView(st);
 
                   ScrollView sv = new ScrollView(a);
                   sv.addView(ll);
-                  final AlertDialog d = bld.setView(sv).setPositiveButton("Close", null).create();
+                  final AlertDialog d = new AlertDialog.Builder(a).setTitle("V Menu").setView(sv)
+                          .setPositiveButton("Close", null).create();
                   add.setOnClickListener(new View.OnClickListener() {
                       @Override public void onClick(View v) {
                           VButton nb = new VButton();
@@ -1259,6 +1816,90 @@ jobs:
                       }
                   });
                   d.show();
+              }
+
+              /** Shared option block: view/aspect ratio, boost, V button look. Also used by V Settings. */
+              static LinearLayout options(final Activity a) {
+                  final SharedPreferences sp = ProfileManager.own(a);
+                  LinearLayout ll = new LinearLayout(a);
+                  ll.setOrientation(LinearLayout.VERTICAL);
+
+                  TextView h = new TextView(a);
+                  h.setText("\nView (PC style). Black areas keep working controls.");
+                  ll.addView(h);
+
+                  final Spinner sp1 = new Spinner(a);
+                  sp1.setAdapter(new ArrayAdapter<>(a, android.R.layout.simple_spinner_dropdown_item, ViewFitter.LABELS));
+                  int cur = 0;
+                  String saved = sp.getString("v_aspect", "off");
+                  for (int i = 0; i < ViewFitter.IDS.length; i++) if (ViewFitter.IDS[i].equals(saved)) cur = i;
+                  sp1.setSelection(cur);
+                  ll.addView(sp1);
+
+                  final EditText custom = new EditText(a);
+                  custom.setHint("Custom ratio, e.g. 2.0 or 18:9");
+                  custom.setSingleLine(true);
+                  custom.setText(sp.getString("v_aspect_custom_text", ""));
+                  ll.addView(custom);
+
+                  Button apply = new Button(a);
+                  apply.setText("Apply view");
+                  apply.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          String id = ViewFitter.IDS[sp1.getSelectedItemPosition()];
+                          SharedPreferences.Editor e = sp.edit().putString("v_aspect", id);
+                          if (id.equals("custom")) {
+                              float r = ViewFitter.parseRatio(custom.getText().toString());
+                              if (r < 0) { Toast.makeText(a, "Invalid ratio", Toast.LENGTH_SHORT).show(); return; }
+                              e.putFloat("v_aspect_custom", r).putString("v_aspect_custom_text", custom.getText().toString());
+                          }
+                          e.apply();
+                          ViewFitter.apply(a);
+                          Toast.makeText(a, "View: " + ViewFitter.status, Toast.LENGTH_SHORT).show();
+                      }
+                  });
+                  ll.addView(apply);
+
+                  CheckBox boost = new CheckBox(a);
+                  boost.setText("Boost: highest refresh rate + keep screen on");
+                  boost.setChecked(sp.getBoolean("v_boost", true));
+                  boost.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { sp.edit().putBoolean("v_boost", on).apply(); }
+                  });
+                  ll.addView(boost);
+
+                  CheckBox sus = new CheckBox(a);
+                  sus.setText("Sustained performance (steadier FPS, less heat)");
+                  sus.setChecked(sp.getBoolean("v_sustained", false));
+                  sus.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { sp.edit().putBoolean("v_sustained", on).apply(); }
+                  });
+                  ll.addView(sus);
+
+                  CheckBox hap = new CheckBox(a);
+                  hap.setText("Vibrate on V button press");
+                  hap.setChecked(sp.getBoolean("v_haptic", true));
+                  hap.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { sp.edit().putBoolean("v_haptic", on).apply(); }
+                  });
+                  ll.addView(hap);
+
+                  TextView al = new TextView(a);
+                  al.setText("V button opacity");
+                  ll.addView(al);
+                  SeekBar sb = new SeekBar(a);
+                  sb.setMax(70);
+                  sb.setProgress(sp.getInt("v_alpha", 85) - 30);
+                  sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(SeekBar s, int p, boolean u) {}
+                      @Override public void onStartTrackingTouch(SeekBar s) {}
+                      @Override public void onStopTrackingTouch(SeekBar s) {
+                          sp.edit().putInt("v_alpha", s.getProgress() + 30).apply();
+                          VGameOverlay.rebuild(a);
+                      }
+                  });
+                  ll.addView(sb);
+                  return ll;
               }
           }
           FL_EOF
@@ -1294,16 +1935,18 @@ jobs:
           import android.provider.OpenableColumns;
           import android.view.View;
           import android.widget.*;
-          import org.json.JSONObject;
           import java.io.ByteArrayOutputStream;
           import java.io.File;
           import java.io.FileOutputStream;
           import java.io.InputStream;
+          import java.util.ArrayList;
+          import java.util.List;
 
           public class VSettingsActivity extends Activity {
               private static final int REQ_IMPORT = 77;
               private EditText ctrlDir;
               private TextView log;
+              private LinearLayout buttonList;
 
               @Override protected void onCreate(Bundle s) {
                   super.onCreate(s);
@@ -1320,7 +1963,7 @@ jobs:
 
                   // ---- V mode ----
                   final CheckBox vmode = new CheckBox(this);
-                  vmode.setText("V mode (in-game V menu, V buttons)");
+                  vmode.setText("V mode (V menu in game and in controlmap editor)");
                   vmode.setChecked(VPrefs.mode());
                   vmode.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
                       @Override public void onCheckedChanged(CompoundButton b, boolean on) { VPrefs.setMode(VSettingsActivity.this, on); }
@@ -1339,9 +1982,55 @@ jobs:
                   });
                   root.addView(vmode); root.addView(vchat); root.addView(fps);
 
+                  // ---- V buttons (same editor as in game / controlmap editor) ----
+                  TextView hb = new TextView(this);
+                  hb.setText("\nV buttons (multi-key, per-key speed)");
+                  root.addView(hb);
+                  Button addBtn = new Button(this);
+                  addBtn.setText("+ Add V button");
+                  addBtn.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          VButton nb = new VButton();
+                          nb.name = "B" + (VGameOverlay.buttons.size() + 1);
+                          nb.keys.add(new VButton.VKey("W", 0, 50));
+                          VGameOverlay.buttons.add(nb);
+                          VGameOverlay.save(VSettingsActivity.this);
+                          VGameOverlay.rebuild(VSettingsActivity.this);
+                          VEditor.show(VSettingsActivity.this, nb, true);
+                      }
+                  });
+                  root.addView(addBtn);
+                  buttonList = new LinearLayout(this);
+                  buttonList.setOrientation(LinearLayout.VERTICAL);
+                  root.addView(buttonList);
+
+                  // ---- view / boost / look ----
+                  root.addView(VMenu.options(this));
+
+                  // ---- render scale ----
+                  TextView hs = new TextView(this);
+                  hs.setText("\nRender scale (lower = more FPS, applies on next game start)");
+                  root.addView(hs);
+                  final TextView sv = new TextView(this);
+                  final SeekBar scale = new SeekBar(this);
+                  scale.setMax(75);
+                  scale.setProgress(own.getInt("v_scale", 100) - 25);
+                  sv.setText("Scale: " + (scale.getProgress() + 25) + "%");
+                  scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(SeekBar sb, int p, boolean u) { sv.setText("Scale: " + (p + 25) + "%"); }
+                      @Override public void onStartTrackingTouch(SeekBar sb) {}
+                      @Override public void onStopTrackingTouch(SeekBar sb) {
+                          int pct = sb.getProgress() + 25;
+                          own.edit().putInt("v_scale", pct).apply();
+                          // Pojav-style key; ignored by launchers that name it differently
+                          ProfileManager.launcher(VSettingsActivity.this).edit().putInt("resolutionRatio", pct).apply();
+                      }
+                  });
+                  root.addView(sv); root.addView(scale);
+
                   // ---- controlmap import ----
                   TextView h1 = new TextView(this);
-                  h1.setText("\nImport controlmap (from MJ Launcher or any Pojav-style launcher)");
+                  h1.setText("\nImport controlmap (MJ Launcher, PojavLauncher, Zalith Pojav-style)");
                   root.addView(h1);
                   ctrlDir = new EditText(this);
                   ctrlDir.setHint("Controlmap folder");
@@ -1413,25 +2102,73 @@ jobs:
                                   log.append("options.txt written\n");
                               }
                               if (mods.isChecked()) {
-                                  final java.util.List<String> slugs = ProfileManager.mods(VSettingsActivity.this, tier);
-                                  new Thread(new Runnable() {
-                                      @Override public void run() {
-                                          ModInstaller.install(slugs, mc, ld, new File(gameDir, "mods"), new ModInstaller.Log() {
-                                              @Override public void line(final String l) {
-                                                  runOnUiThread(new Runnable() { @Override public void run() { log.append(l + "\n"); } });
-                                              }
-                                          });
-                                      }
-                                  }).start();
+                                  installMods(ProfileManager.mods(VSettingsActivity.this, tier), mc, ld, gameDir);
                               }
                           } catch (Exception e) { log.setText("Error: " + e.getMessage()); }
                       }
                   });
                   root.addView(apply);
+
+                  // ---- install one mod by Modrinth slug ----
+                  final EditText slug = new EditText(this);
+                  slug.setHint("Mod slug from Modrinth, e.g. sodium");
+                  slug.setSingleLine(true);
+                  root.addView(slug);
+                  Button one = new Button(this);
+                  one.setText("Install this mod");
+                  one.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View v) {
+                          String sl = slug.getText().toString().trim().toLowerCase();
+                          if (sl.isEmpty()) return;
+                          List<String> l = new ArrayList<>();
+                          l.add(sl);
+                          installMods(l, version.getText().toString().trim(), (String) loader.getSelectedItem(),
+                                  new File(dir.getText().toString().trim()));
+                      }
+                  });
+                  root.addView(one);
                   root.addView(log);
-                  ScrollView sv = new ScrollView(this);
-                  sv.addView(root);
-                  setContentView(sv);
+
+                  ScrollView sc = new ScrollView(this);
+                  sc.addView(root);
+                  setContentView(sc);
+              }
+
+              @Override protected void onResume() {
+                  super.onResume();
+                  VGameOverlay.buttons = VButtonStore.load(this);
+                  VGameOverlay.afterChange = new Runnable() { @Override public void run() { refreshList(); } };
+                  refreshList();
+              }
+
+              @Override protected void onPause() {
+                  super.onPause();
+                  VGameOverlay.afterChange = null;
+              }
+
+              private void refreshList() {
+                  if (buttonList == null) return;
+                  buttonList.removeAllViews();
+                  for (final VButton b : VGameOverlay.buttons) {
+                      Button row = new Button(this);
+                      row.setText(b.name + "  (" + b.keys.size() + " keys)");
+                      row.setOnClickListener(new View.OnClickListener() {
+                          @Override public void onClick(View v) { VEditor.show(VSettingsActivity.this, b, false); }
+                      });
+                      buttonList.addView(row);
+                  }
+              }
+
+              private void installMods(final List<String> slugs, final String mc, final String ld, final File gameDir) {
+                  new Thread(new Runnable() {
+                      @Override public void run() {
+                          ModInstaller.install(slugs, mc, ld, new File(gameDir, "mods"), new ModInstaller.Log() {
+                              @Override public void line(final String l) {
+                                  runOnUiThread(new Runnable() { @Override public void run() { log.append(l + "\n"); } });
+                              }
+                          });
+                      }
+                  }).start();
               }
 
               @Override protected void onActivityResult(int req, int res, Intent data) {
@@ -1451,18 +2188,179 @@ jobs:
                           while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
                       }
                       String text = bo.toString("UTF-8");
-                      new JSONObject(text); // must be valid JSON
-                      if (!text.contains("mControlDataList")) {
-                          log.setText("Warning: this does not look like a controlmap (no mControlDataList), copied anyway.\n");
-                      } else log.setText("");
+                      ControlmapImport.Result r = ControlmapImport.inspect(text);
+                      if (!r.ok) { log.setText("Not imported: " + r.message); return; }
                       File d = new File(ctrlDir.getText().toString().trim());
                       d.mkdirs();
                       File out = new File(d, name.endsWith(".json") ? name : name + ".json");
                       try (FileOutputStream fo = new FileOutputStream(out)) { fo.write(text.getBytes("UTF-8")); }
-                      log.append("Imported to " + out.getAbsolutePath() + "\nOpen it from the launcher's control editor / game menu.");
+                      log.setText(r.message + "\nImported to " + out.getAbsolutePath()
+                              + "\nOpen it from the game's control settings.");
                   } catch (Exception e) {
                       log.setText("Import failed: " + e.getMessage());
                   }
+              }
+          }
+          FL_EOF
+          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VUi.java")"
+          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VUi.java" <<'FL_EOF'
+          package com.vlauncher.mod;
+
+          import android.content.Context;
+          import android.graphics.drawable.GradientDrawable;
+          import android.view.MotionEvent;
+          import android.view.View;
+
+          final class VUi {
+              private VUi() {}
+
+              static int dp(Context c, int v) {
+                  return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
+              }
+
+              static GradientDrawable circle(Context c, int fill) {
+                  GradientDrawable g = new GradientDrawable();
+                  g.setShape(GradientDrawable.OVAL);
+                  g.setColor(fill);
+                  g.setStroke(dp(c, 2), 0xCCFFFFFF);
+                  return g;
+              }
+
+              /** Makes a view draggable; a short tap (no drag) runs onTap. */
+              static void draggable(final View v, final Runnable onTap) {
+                  v.setOnTouchListener(new View.OnTouchListener() {
+                      float lx, ly, moved;
+                      @Override public boolean onTouch(View view, MotionEvent e) {
+                          switch (e.getActionMasked()) {
+                              case MotionEvent.ACTION_DOWN: lx = e.getRawX(); ly = e.getRawY(); moved = 0; return true;
+                              case MotionEvent.ACTION_MOVE:
+                                  float dx = e.getRawX() - lx, dy = e.getRawY() - ly;
+                                  view.setX(view.getX() + dx); view.setY(view.getY() + dy);
+                                  moved += Math.abs(dx) + Math.abs(dy); lx = e.getRawX(); ly = e.getRawY();
+                                  return true;
+                              case MotionEvent.ACTION_UP:
+                                  if (moved < dp(view.getContext(), 8)) onTap.run();
+                                  return true;
+                              default: return true;
+                          }
+                      }
+                  });
+              }
+          }
+          FL_EOF
+          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ViewFitter.java")"
+          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ViewFitter.java" <<'FL_EOF'
+          package com.vlauncher.mod;
+
+          import android.content.Context;
+          import android.content.SharedPreferences;
+          import android.view.SurfaceView;
+          import android.view.TextureView;
+          import android.view.View;
+          import android.view.ViewGroup;
+          import java.util.Map;
+          import java.util.WeakHashMap;
+
+          /**
+           * PC-like view: renders the game in a fixed aspect ratio (e.g. 16:9) centred on screen.
+           * The cut-off parts stay black, and the controls layer (full screen) still works there.
+           */
+          final class ViewFitter {
+              private ViewFitter() {}
+
+              static final String[] IDS = {"off", "16:9", "16:10", "4:3", "21:9", "custom"};
+              static final String[] LABELS = {"Off (full screen)", "16:9", "16:10", "4:3", "21:9", "Custom"};
+              static String status = "not applied";
+
+              private static final Map<View, int[]> ORIG = new WeakHashMap<>();
+              private static final Map<View, Boolean> LISTENING = new WeakHashMap<>();
+
+              static float ratio(Context c) {
+                  SharedPreferences sp = ProfileManager.own(c);
+                  switch (sp.getString("v_aspect", "off")) {
+                      case "16:9": return 16f / 9f;
+                      case "16:10": return 1.6f;
+                      case "4:3": return 4f / 3f;
+                      case "21:9": return 21f / 9f;
+                      case "custom": return sp.getFloat("v_aspect_custom", 16f / 9f);
+                      default: return 0f;
+                  }
+              }
+
+              /** Accepts "2.0" or "18:9". @return ratio or -1 when invalid. */
+              static float parseRatio(String s) {
+                  try {
+                      s = s.trim();
+                      if (s.contains(":")) {
+                          String[] p = s.split(":");
+                          float r = Float.parseFloat(p[0]) / Float.parseFloat(p[1]);
+                          return r > 0.5f && r < 4f ? r : -1f;
+                      }
+                      float r = Float.parseFloat(s);
+                      return r > 0.5f && r < 4f ? r : -1f;
+                  } catch (Exception e) { return -1f; }
+              }
+
+              private static View findGame(View v) {
+                  if (v == null || VGameOverlay.TAG.equals(v.getTag())) return null;
+                  String n = v.getClass().getSimpleName();
+                  if (n.contains("GLSurface") || n.contains("MinecraftGL")) return v;
+                  if (v instanceof ViewGroup) {
+                      ViewGroup g = (ViewGroup) v;
+                      for (int i = 0; i < g.getChildCount(); i++) {
+                          View r = findGame(g.getChildAt(i));
+                          if (r != null) return r;
+                      }
+                  }
+                  if (v instanceof SurfaceView || v instanceof TextureView) return v;
+                  return null;
+              }
+
+              static void apply(android.app.Activity a) {
+                  ViewGroup content = a.findViewById(android.R.id.content);
+                  if (content == null) return;
+                  final View game = findGame(content);
+                  if (game == null || !(game.getParent() instanceof ViewGroup)) { status = "game view not found"; return; }
+                  final ViewGroup parent = (ViewGroup) game.getParent();
+                  final Context c = a;
+                  if (!ORIG.containsKey(game)) {
+                      ViewGroup.LayoutParams lp = game.getLayoutParams();
+                      ORIG.put(game, new int[]{lp.width, lp.height});
+                  }
+                  parent.setBackgroundColor(0xFF000000);
+                  if (!LISTENING.containsKey(parent)) {
+                      LISTENING.put(parent, true);
+                      parent.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                          @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
+                              fit(c, game, parent);
+                          }
+                      });
+                  }
+                  fit(c, game, parent);
+              }
+
+              private static void fit(Context c, View game, ViewGroup parent) {
+                  int pw = parent.getWidth(), ph = parent.getHeight();
+                  int[] o = ORIG.get(game);
+                  if (pw == 0 || ph == 0 || o == null) return;
+                  float r = ratio(c);
+                  int w, h;
+                  float tx, ty;
+                  if (r <= 0f) {
+                      w = o[0]; h = o[1]; tx = 0f; ty = 0f; status = "off";
+                  } else {
+                      if ((float) pw / ph > r) { h = ph; w = Math.round(ph * r); }
+                      else { w = pw; h = Math.round(pw / r); }
+                      tx = (pw - w) / 2f; ty = (ph - h) / 2f;
+                      status = "fit " + w + "x" + h + " in " + pw + "x" + ph;
+                  }
+                  ViewGroup.LayoutParams lp = game.getLayoutParams();
+                  if (lp.width != w || lp.height != h) {
+                      lp.width = w; lp.height = h;
+                      game.setLayoutParams(lp);
+                  }
+                  game.setTranslationX(tx);
+                  game.setTranslationY(ty);
               }
           }
           FL_EOF
@@ -1476,6 +2374,7 @@ jobs:
                   <activity
                       android:name="com.vlauncher.mod.VSettingsActivity"
                       android:label="V Settings"
+                      android:icon="@mipmap/vl_ic"
                       android:exported="true"
                       android:theme="@android:style/Theme.DeviceDefault">
                       <intent-filter>
@@ -1491,6 +2390,11 @@ jobs:
           s = open(p, encoding="utf-8").read()
           snip = open("/tmp/v_snip.xml", encoding="utf-8").read()
           if "com.vlauncher.mod" not in s:
+              import re
+              s = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/vl_ic"', s)
+              s = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/vl_ic"', s)
+              if not re.search(r'<application[^>]*android:icon=', s):
+                  s = s.replace("<application", '<application android:icon="@mipmap/vl_ic"', 1)
               s = s.replace("</application>", snip + "    </application>", 1)
               s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
               open(p, "w", encoding="utf-8").write(s)
