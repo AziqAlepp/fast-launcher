@@ -1,1734 +1,166 @@
-name: Build V Launcher APK
+name: Build V Client APK
 
 # Single-file setup: only this file is needed at .github/workflows/build.yml
 
 on:
   push:
-    branches: ["**"]
-    paths: [".github/workflows/build.yml"]
   workflow_dispatch:
     inputs:
       upstream_repo:
         description: Base launcher repo (owner/name)
-        default: MojoLauncher/MojoLauncher
-      app_name:
-        description: App name shown on the phone
-        default: V Launcher
-      theme:
-        description: Launcher theme
-        type: choice
-        options: [green, purple, amoled, none]
-        default: green
+        default: ZalithLauncher/ZalithLauncher2
       upstream_ref:
         description: Branch or tag (leave empty for the default branch)
         default: ""
+      app_name:
+        description: App name shown on the phone
+        default: V Client
+      abi:
+        description: CPU type (arm64-v8a or all)
+        default: arm64-v8a
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     permissions:
       contents: write
+    env:
+      APP_NAME: ${{ inputs.app_name || 'V Client' }}
     steps:
-      - name: Checkout base launcher
+      - name: Checkout base launcher (GPL-3.0 source)
         uses: actions/checkout@v4
         with:
-          repository: ${{ inputs.upstream_repo || 'MojoLauncher/MojoLauncher' }}
+          repository: ${{ inputs.upstream_repo || 'ZalithLauncher/ZalithLauncher2' }}
           ref: ${{ inputs.upstream_ref }}
           submodules: recursive
+          lfs: true
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Print renderer code (diagnostic only)
+      - name: Gradle memory settings
         run: |
-          grep -rn "ID_ZINK_PLUGIN\|ID_ANGLE_PLUGIN\|git.mojo.zink\|git.mojo.angle" --include=*.java --include=*.kt --include=*.xml --include=*.gradle . | head -40 || true
-          for f in $(grep -rl "RenderersList" --include=*.java --include=*.kt . | head -3); do
-            echo "=== $f"; sed -n '1,220p' "$f"
-          done
-          true
+          mkdir -p ~/.gradle
+          printf 'org.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g\nkotlin.daemon.jvmargs=-Xmx3g\norg.gradle.parallel=true\n' >> ~/.gradle/gradle.properties
 
-      - name: Add V Launcher code
+      - name: Detect app module
         run: |
           set -euo pipefail
-          echo "== top-level =="; ls; echo "== settings =="; cat settings.gradle* 2>/dev/null | head -40 || true
-          # --- find the Android app module automatically ---
           CANDS=$(grep -rlE "android\.application" --include=build.gradle --include=build.gradle.kts . 2>/dev/null | grep -vE '^\./build\.gradle(\.kts)?$' || true)
           echo "App module candidates: $CANDS"
-          APP_FILE=$(echo "$CANDS" | grep -i pojav | head -n1 || true)
+          APP_FILE=$(echo "$CANDS" | grep -i zalith | head -n1 || true)
           [ -n "$APP_FILE" ] || APP_FILE=$(echo "$CANDS" | head -n1 || true)
-          [ -n "$APP_FILE" ] || { echo "No Android app module found"; exit 1; }
+          [ -n "$APP_FILE" ] || { echo "No Android app module found"; ls; exit 1; }
           APP_DIR=$(dirname "$APP_FILE" | sed 's|^\./||')
           MODULE=":$(echo "$APP_DIR" | tr '/' ':')"
           echo "Using app module: $MODULE (dir $APP_DIR)"
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
           echo "APP_MODULE=$MODULE" >> "$GITHUB_ENV"
-          MANIFEST="$APP_DIR/src/main/AndroidManifest.xml"
-          [ -f "$MANIFEST" ] || { echo "Manifest not found: $MANIFEST"; find "$APP_DIR" -name AndroidManifest.xml | head; exit 1; }
-          mkdir -p "$APP_DIR/src/main/res/mipmap-nodpi"
-          base64 -d > "$APP_DIR/src/main/res/mipmap-nodpi/vl_ic.png" <<'FL_B64'
-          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
-          FL_B64
-          mkdir -p "$(dirname "$APP_DIR/src/main/assets/presets/options_balanced.txt")"
-          cat > "$APP_DIR/src/main/assets/presets/options_balanced.txt" <<'FL_EOF'
-          renderDistance:8
-          simulationDistance:6
-          graphicsMode:0
-          particles:1
-          ao:true
-          entityShadows:false
-          cloudRenderMode:"off"
-          biomeBlendRadius:1
-          mipmapLevels:2
-          entityDistanceScaling:0.75
-          maxFps:260
-          enableVsync:false
-          guiScale:2
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/assets/presets/options_low.txt")"
-          cat > "$APP_DIR/src/main/assets/presets/options_low.txt" <<'FL_EOF'
-          renderDistance:5
-          simulationDistance:5
-          graphicsMode:0
-          particles:2
-          ao:false
-          entityShadows:false
-          cloudRenderMode:"off"
-          biomeBlendRadius:0
-          mipmapLevels:0
-          entityDistanceScaling:0.5
-          maxFps:260
-          enableVsync:false
-          bobView:false
-          guiScale:2
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/assets/presets/performance_profiles.json")"
-          cat > "$APP_DIR/src/main/assets/presets/performance_profiles.json" <<'FL_EOF'
+
+      - name: Diagnostics (saved as diag.txt artifact)
+        run: |
+          set -uo pipefail
           {
-            "version": 1,
-            "profiles": {
-              "potato": {
-                "minRamMb": 0,
-                "xmxMb": 1024,
-                "jvmArgs": ["-XX:+UseSerialGC","-XX:TieredStopAtLevel=1","-Xshare:auto","-XX:+DisableExplicitGC"],
-                "options": "options_low.txt",
-                "mods": ["modernfix","ferrite-core","entityculling"]
-              },
-              "balanced": {
-                "minRamMb": 4000,
-                "xmxMb": 1536,
-                "jvmArgs": ["-XX:+UseG1GC","-XX:MaxGCPauseMillis=50","-XX:+UnlockExperimentalVMOptions","-XX:G1NewSizePercent=30","-XX:+DisableExplicitGC","-Xshare:auto"],
-                "options": "options_balanced.txt",
-                "mods": ["lithium","modernfix","ferrite-core","entityculling","immediatelyfast"]
-              },
-              "max_fps": {
-                "minRamMb": 8000,
-                "xmxMb": 2560,
-                "jvmArgs": ["-XX:+UseG1GC","-XX:MaxGCPauseMillis=30","-XX:+UnlockExperimentalVMOptions","-XX:G1NewSizePercent=40","-XX:G1ReservePercent=15","-XX:+DisableExplicitGC","-XX:+AlwaysPreTouch","-Xshare:auto"],
-                "options": "options_balanced.txt",
-                "mods": ["lithium","modernfix","ferrite-core","entityculling","immediatelyfast","sodium"],
-                "note": "sodium needs OpenGL 3.2+: use only with Zink/ANGLE-class renderers, not gl4es"
-              }
-            }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ChatBar.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ChatBar.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.content.Context;
-          import android.graphics.drawable.GradientDrawable;
-          import android.text.TextUtils;
-          import android.view.View;
-          import android.widget.TextView;
-
-          /** Chat preview bar shown at the top centre of the game screen. */
-          final class ChatBar extends TextView {
-              private boolean caret;
-              private final Runnable blink = new Runnable() {
-                  @Override public void run() { caret = !caret; refresh(); postDelayed(this, 500); }
-              };
-
-              ChatBar(Context c) {
-                  super(c);
-                  float d = c.getResources().getDisplayMetrics().density;
-                  GradientDrawable g = new GradientDrawable();
-                  g.setColor(0xB0000000);
-                  g.setCornerRadius(10 * d);
-                  setBackground(g);
-                  setTextColor(0xFFFFFFFF);
-                  setTextSize(15);
-                  setPadding((int) (14 * d), (int) (8 * d), (int) (14 * d), (int) (8 * d));
-                  setSingleLine(true);
-                  setEllipsize(TextUtils.TruncateAt.START);
-                  setMinWidth((int) (180 * d));
-                  setVisibility(GONE);
-                  setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) { ChatMirror.close(); }
-                  });
-              }
-
-              void refresh() { setText("> " + ChatMirror.text() + (caret ? "_" : " ")); }
-
-              @Override protected void onAttachedToWindow() { super.onAttachedToWindow(); post(blink); }
-              @Override protected void onDetachedFromWindow() { removeCallbacks(blink); super.onDetachedFromWindow(); }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ChatMirror.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ChatMirror.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          /**
-           * Mirrors what is typed into the game chat in a bar at the top centre.
-           * T or / opens it, Enter or Esc closes it. Works for hardware keyboard,
-           * on-screen keys and controlmap buttons because it listens to the key bridge.
-           */
-          public final class ChatMirror {
-              private ChatMirror() {}
-              private static boolean open;
-              private static boolean shift;
-              private static final StringBuilder text = new StringBuilder();
-              private static ChatBar bar;
-
-              static void bind(ChatBar b) { bar = b; sync(); }
-              static void unbind() { bar = null; }
-              static String text() { return text.toString(); }
-              public static boolean isOpen() { return open; }
-
-              public static void close() { open = false; text.setLength(0); sync(); }
-
-              static void key(int key, boolean down) {
-                  if (key == 340 || key == 344) { shift = down; return; }
-                  if (!down) return;
-                  if (!open) {
-                      if (key == 84) { open = true; text.setLength(0); }            // T
-                      else if (key == 47) { open = true; text.setLength(0); text.append('/'); }
-                      sync();
-                      return;
-                  }
-                  if (key == 256 || key == 257 || key == 335) { close(); return; }  // Esc / Enter
-                  if (key == 259) { if (text.length() > 0) text.deleteCharAt(text.length() - 1); sync(); return; }
-                  char c = Keys.toChar(key, shift);
-                  if (c != 0 && text.length() < 256) text.append(c);
-                  sync();
-              }
-
-              private static void sync() {
-                  if (bar == null) return;
-                  bar.setVisibility(open ? android.view.View.VISIBLE : android.view.View.GONE);
-                  bar.refresh();
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ControlmapImport.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ControlmapImport.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import org.json.JSONObject;
-
-          /** Recognises controlmap files from MJ Launcher, PojavLauncher and Zalith Launcher (Pojav-style JSON). */
-          final class ControlmapImport {
-              private ControlmapImport() {}
-
-              static final class Result {
-                  final boolean ok;
-                  final String message;
-                  Result(boolean ok, String message) { this.ok = ok; this.message = message; }
-              }
-
-              static Result inspect(String text) {
-                  try {
-                      JSONObject o = new JSONObject(text);
-                      if (o.has("mControlDataList")) {
-                          int n = o.getJSONArray("mControlDataList").length();
-                          int drawers = o.has("mDrawerDataList") ? o.getJSONArray("mDrawerDataList").length() : 0;
-                          int joys = o.has("mJoystickDataList") ? o.getJSONArray("mJoystickDataList").length() : 0;
-                          return new Result(true, "Pojav/MJ/Zalith controlmap: " + n + " buttons, " + drawers + " drawers, " + joys + " joysticks");
-                      }
-                      if (o.has("layers") || o.has("styles") || o.has("controlLayout")) {
-                          return new Result(false, "This looks like a newer Zalith layout format that cannot be converted here. Export it as a Pojav-style controlmap first.");
-                      }
-                      return new Result(false, "Not a recognised controlmap (missing mControlDataList).");
-                  } catch (Exception e) {
-                      return new Result(false, "Not valid JSON: " + e.getMessage());
-                  }
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/DeviceProfiler.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/DeviceProfiler.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.app.ActivityManager;
-          import android.content.Context;
-
-          public final class DeviceProfiler {
-              private DeviceProfiler() {}
-
-              public static long totalMb(Context c) {
-                  ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
-                  ActivityManager.MemoryInfo info = new ActivityManager.MemoryInfo();
-                  am.getMemoryInfo(info);
-                  return info.totalMem / (1024 * 1024);
-              }
-
-              public static Tier recommend(Context c) {
-                  long mb = totalMb(c);
-                  if (mb >= 8000) return Tier.MAX_FPS;
-                  if (mb >= 4000) return Tier.BALANCED;
-                  return Tier.POTATO;
-              }
-
-              /** Never give the JVM more than ~40% of total RAM. */
-              public static int safeXmxMb(Context c, int wantedMb) {
-                  return Math.min(wantedMb, (int) (totalMb(c) * 0.4));
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/FpsOverlay.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/FpsOverlay.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.content.Context;
-          import android.content.Intent;
-          import android.content.IntentFilter;
-          import android.graphics.Color;
-          import android.os.BatteryManager;
-          import android.view.Choreographer;
-          import android.widget.TextView;
-
-          public class FpsOverlay extends TextView implements Choreographer.FrameCallback {
-              private int frames = 0;
-              private long last = System.nanoTime();
-
-              public FpsOverlay(Context c) {
-                  super(c);
-                  setTextColor(Color.GREEN);
-                  setTextSize(11f);
-                  setBackgroundColor(0x88000000);
-                  setPadding(10, 4, 10, 4);
-                  setText("FPS ...");
-              }
-
-              @Override protected void onAttachedToWindow() {
-                  super.onAttachedToWindow();
-                  Choreographer.getInstance().postFrameCallback(this);
-              }
-
-              @Override protected void onDetachedFromWindow() {
-                  Choreographer.getInstance().removeFrameCallback(this);
-                  super.onDetachedFromWindow();
-              }
-
-              @Override public void doFrame(long frameTimeNanos) {
-                  frames++;
-                  long now = System.nanoTime();
-                  if (now - last >= 1_000_000_000L) {
-                      Intent i = getContext().registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
-                      float temp = i == null ? 0f : i.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f;
-                      setText("FPS " + frames + " | " + temp + "\u00B0C");
-                      frames = 0;
-                      last = now;
-                  }
-                  Choreographer.getInstance().postFrameCallback(this);
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/GameBoost.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/GameBoost.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.app.Activity;
-          import android.content.Context;
-          import android.os.Build;
-          import android.os.PowerManager;
-          import android.view.Display;
-          import android.view.Window;
-          import android.view.WindowManager;
-
-          /** Runtime boosts for smoother gameplay: highest refresh rate, screen on, optional sustained mode. */
-          final class GameBoost {
-              private GameBoost() {}
-
-              static void apply(Activity a) {
-                  if (!ProfileManager.own(a).getBoolean("v_boost", true)) return;
-                  Window w = a.getWindow();
-                  try {
-                      w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                      if (Build.VERSION.SDK_INT >= 23) {
-                          Display d = w.getWindowManager().getDefaultDisplay();
-                          Display.Mode cur = d.getMode();
-                          Display.Mode best = cur;
-                          for (Display.Mode m : d.getSupportedModes()) {
-                              if (m.getPhysicalWidth() == cur.getPhysicalWidth()
-                                      && m.getPhysicalHeight() == cur.getPhysicalHeight()
-                                      && m.getRefreshRate() > best.getRefreshRate()) best = m;
-                          }
-                          WindowManager.LayoutParams lp = w.getAttributes();
-                          lp.preferredDisplayModeId = best.getModeId();
-                          w.setAttributes(lp);
-                      }
-                      if (Build.VERSION.SDK_INT >= 24 && ProfileManager.own(a).getBoolean("v_sustained", false)) {
-                          PowerManager pm = (PowerManager) a.getSystemService(Context.POWER_SERVICE);
-                          if (pm != null && pm.isSustainedPerformanceModeSupported()) w.setSustainedPerformanceMode(true);
-                      }
-                  } catch (Throwable ignored) {}
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/KeyBridge.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/KeyBridge.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import java.lang.reflect.Method;
-          import java.lang.reflect.Modifier;
-
-          /** Sends keys into the game through the launcher's CallbackBridge (found by reflection). */
-          public final class KeyBridge {
-              private KeyBridge() {}
-              private static Method method;
-              private static int kind = -1;
-              private static String status = "not probed";
-
-              public static synchronized String status() { if (kind < 0) discover(); return status; }
-
-              public static synchronized boolean send(int key, boolean down) {
-                  try {
-                      if (kind < 0) discover();
-                      if (method == null) return false;
-                      switch (kind) {
-                          case 0: method.invoke(null, key, 0, 0, down); break;
-                          case 1: method.invoke(null, key, 0, down); break;
-                          case 2: method.invoke(null, key, down); break;
-                          case 3: method.invoke(null, key, 0, down ? 1 : 0, 0); break;
-                          case 4: if (down) method.invoke(null, key); break;
-                          default: return false;
-                      }
-                      return true;
-                  } catch (Throwable t) {
-                      status = "error: " + t;
-                      return false;
-                  }
-              }
-
-              private static boolean is(Class<?>[] p, Class<?>... want) {
-                  if (p.length != want.length) return false;
-                  for (int i = 0; i < p.length; i++) if (p[i] != want[i]) return false;
-                  return true;
-              }
-
-              private static void discover() {
-                  kind = 99;
-                  int bestRank = 99;
-                  try {
-                      Class<?> c = Class.forName("net.kdt.pojavlaunch.CallbackBridge");
-                      for (Method m : c.getDeclaredMethods()) {
-                          if (!Modifier.isStatic(m.getModifiers())) continue;
-                          Class<?>[] p = m.getParameterTypes();
-                          int k = -1, rank = 99;
-                          if (m.getName().equals("sendKeyPress")) {
-                              if (is(p, int.class, boolean.class)) { k = 2; rank = 0; }
-                              else if (is(p, int.class, int.class, boolean.class)) { k = 1; rank = 1; }
-                              else if (is(p, int.class, int.class, int.class, boolean.class)) { k = 0; rank = 2; }
-                              else if (is(p, int.class)) { k = 4; rank = 4; }
-                          } else if (m.getName().equals("sendKeyEvent") && is(p, int.class, int.class, int.class, int.class)) {
-                              k = 3; rank = 3;
-                          }
-                          if (k >= 0 && rank < bestRank) {
-                              bestRank = rank; kind = k; method = m; m.setAccessible(true);
-                          }
-                      }
-                      status = method == null ? "no key method found in CallbackBridge" : "using " + method.toGenericString();
-                  } catch (Throwable t) {
-                      status = "CallbackBridge not found: " + t;
-                  }
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/Keys.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/Keys.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import java.util.LinkedHashMap;
-          import java.util.Locale;
-          import java.util.Map;
-
-          /** Name <-> GLFW key code table (the key codes the launcher/controlmap use). */
-          public final class Keys {
-              private Keys() {}
-              private static final Map<String, Integer> BY_NAME = new LinkedHashMap<>();
-              static {
-                  for (char c = 'A'; c <= 'Z'; c++) BY_NAME.put(String.valueOf(c), (int) c);
-                  for (char c = '0'; c <= '9'; c++) BY_NAME.put(String.valueOf(c), (int) c);
-                  for (int i = 1; i <= 12; i++) BY_NAME.put("F" + i, 289 + i);
-                  BY_NAME.put("SPACE", 32); BY_NAME.put("ENTER", 257); BY_NAME.put("ESC", 256);
-                  BY_NAME.put("TAB", 258); BY_NAME.put("BACKSPACE", 259); BY_NAME.put("DELETE", 261);
-                  BY_NAME.put("RIGHT", 262); BY_NAME.put("LEFT", 263); BY_NAME.put("DOWN", 264); BY_NAME.put("UP", 265);
-                  BY_NAME.put("LSHIFT", 340); BY_NAME.put("LCTRL", 341); BY_NAME.put("LALT", 342);
-                  BY_NAME.put("RSHIFT", 344); BY_NAME.put("RCTRL", 345);
-                  BY_NAME.put("MINUS", 45); BY_NAME.put("EQUAL", 61); BY_NAME.put("COMMA", 44);
-                  BY_NAME.put("PERIOD", 46); BY_NAME.put("SLASH", 47); BY_NAME.put("SEMICOLON", 59);
-                  BY_NAME.put("APOSTROPHE", 39); BY_NAME.put("LBRACKET", 91); BY_NAME.put("BACKSLASH", 92);
-                  BY_NAME.put("RBRACKET", 93); BY_NAME.put("GRAVE", 96);
-              }
-
-
-              private static String[] NAMES_CACHE;
-
-              /** All key names, for pick lists. */
-              public static synchronized String[] names() {
-                  if (NAMES_CACHE == null) NAMES_CACHE = BY_NAME.keySet().toArray(new String[0]);
-                  return NAMES_CACHE;
-              }
-
-              public static int indexOf(String name) {
-                  String[] n = names();
-                  for (int i = 0; i < n.length; i++) if (n[i].equalsIgnoreCase(name)) return i;
-                  return 0;
-              }
-
-              /** @return GLFW code or -1 when the name is unknown. */
-              public static int parse(String name) {
-                  if (name == null) return -1;
-                  Integer v = BY_NAME.get(name.trim().toUpperCase(Locale.ROOT));
-                  return v == null ? -1 : v;
-              }
-
-              private static final String SHIFT_DIGITS = ")!@#$%^&*(";
-
-              /** Character a key produces in chat (US layout), or 0 when it is not a text key. */
-              public static char toChar(int key, boolean shift) {
-                  if (key >= 65 && key <= 90) return (char) (shift ? key : key + 32);
-                  if (key >= 48 && key <= 57) return shift ? SHIFT_DIGITS.charAt(key - 48) : (char) key;
-                  switch (key) {
-                      case 32: return ' ';
-                      case 45: return shift ? '_' : '-';
-                      case 61: return shift ? '+' : '=';
-                      case 44: return shift ? '<' : ',';
-                      case 46: return shift ? '>' : '.';
-                      case 47: return shift ? '?' : '/';
-                      case 59: return shift ? ':' : ';';
-                      case 39: return shift ? '"' : '\'';
-                      case 91: return shift ? '{' : '[';
-                      case 93: return shift ? '}' : ']';
-                      case 92: return shift ? '|' : '\\';
-                      case 96: return shift ? '~' : '`';
-                      default: return 0;
-                  }
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/MacroRunner.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/MacroRunner.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.os.Handler;
-          import android.os.Looper;
-          import java.util.HashSet;
-          import java.util.Set;
-
-          /** Plays a V button's keys with their own delay/hold timing. */
-          final class MacroRunner {
-              private final Handler h = new Handler(Looper.getMainLooper());
-              private final VButton b;
-              private final Set<Integer> down = new HashSet<>();
-              private boolean pressed;
-
-              MacroRunner(VButton b) { this.b = b; }
-
-              void press() { pressed = true; start(); }
-
-              void release() {
-                  pressed = false;
-                  h.removeCallbacksAndMessages(null);
-                  for (Integer k : new HashSet<>(down)) { KeyBridge.send(k, false); }
-                  down.clear();
-              }
-
-              private void at(long delay, final int key, final boolean isDown) {
-                  h.postDelayed(new Runnable() {
-                      @Override public void run() {
-                          KeyBridge.send(key, isDown);
-                          if (isDown) down.add(key); else down.remove(key);
-                      }
-                  }, delay);
-              }
-
-              private void start() {
-                  long t = 0;
-                  for (VButton.VKey k : b.keys) {
-                      int code = Keys.parse(k.name);
-                      if (code < 0) continue;
-                      t += Math.max(0, k.delayMs);
-                      at(t, code, true);
-                      if (b.mode != VButton.MODE_HOLD) {
-                          t += Math.max(10, k.holdMs);
-                          at(t, code, false);
-                      }
-                  }
-                  if (b.mode == VButton.MODE_LOOP) {
-                      h.postDelayed(new Runnable() {
-                          @Override public void run() { if (pressed) start(); }
-                      }, t + 5);
-                  }
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ModInstaller.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ModInstaller.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import org.json.JSONArray;
-          import org.json.JSONObject;
-          import java.io.ByteArrayOutputStream;
-          import java.io.File;
-          import java.io.FileOutputStream;
-          import java.io.InputStream;
-          import java.net.HttpURLConnection;
-          import java.net.URL;
-          import java.net.URLEncoder;
-          import java.util.List;
-
-          /** Downloads the newest compatible build of each mod from Modrinth. Call off the main thread. */
-          public final class ModInstaller {
-              private ModInstaller() {}
-
-              public interface Log { void line(String s); }
-
-              private static final String API = "https://api.modrinth.com/v2";
-
-              public static void install(List<String> slugs, String mcVersion, String loader, File modsDir, Log log) {
-                  modsDir.mkdirs();
-                  for (String slug : slugs) {
-                      try {
-                          String gv = URLEncoder.encode("[\"" + mcVersion + "\"]", "UTF-8");
-                          String ld = URLEncoder.encode("[\"" + loader + "\"]", "UTF-8");
-                          JSONArray versions = new JSONArray(new String(
-                                  download(API + "/project/" + slug + "/version?game_versions=" + gv + "&loaders=" + ld), "UTF-8"));
-                          if (versions.length() == 0) { log.line(slug + ": no build for " + mcVersion + "/" + loader); continue; }
-                          JSONObject f = versions.getJSONObject(0).getJSONArray("files").getJSONObject(0);
-                          File out = new File(modsDir, f.getString("filename"));
-                          if (!out.exists()) {
-                              byte[] data = download(f.getString("url"));
-                              try (FileOutputStream os = new FileOutputStream(out)) { os.write(data); }
-                          }
-                          log.line(slug + ": OK");
-                      } catch (Exception e) {
-                          log.line(slug + ": failed (" + e.getMessage() + ")");
-                      }
-                  }
-              }
-
-              private static byte[] download(String u) throws Exception {
-                  HttpURLConnection c = (HttpURLConnection) new URL(u).openConnection();
-                  c.setRequestProperty("User-Agent", "FastLauncher/1.0");
-                  c.setConnectTimeout(15000);
-                  c.setReadTimeout(30000);
-                  try (InputStream in = c.getInputStream()) {
-                      ByteArrayOutputStream out = new ByteArrayOutputStream();
-                      byte[] buf = new byte[8192];
-                      int n;
-                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                      return out.toByteArray();
-                  } finally { c.disconnect(); }
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ProfileManager.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ProfileManager.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.content.Context;
-          import android.content.SharedPreferences;
-          import org.json.JSONArray;
-          import org.json.JSONObject;
-          import java.io.ByteArrayOutputStream;
-          import java.io.File;
-          import java.io.FileOutputStream;
-          import java.io.InputStream;
-          import java.util.ArrayList;
-          import java.util.List;
-
-          public final class ProfileManager {
-              private ProfileManager() {}
-
-              public static final String PREFS = "fl_perf";
-
-              public static SharedPreferences own(Context c) {
-                  return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-              }
-
-              /** The launcher's default SharedPreferences (Pojav-style keys: allocation, javaArgs, renderer). */
-              public static SharedPreferences launcher(Context c) {
-                  return c.getSharedPreferences(c.getPackageName() + "_preferences", Context.MODE_PRIVATE);
-              }
-
-              static String readAsset(Context c, String path) throws Exception {
-                  try (InputStream in = c.getAssets().open(path)) {
-                      ByteArrayOutputStream out = new ByteArrayOutputStream();
-                      byte[] buf = new byte[4096];
-                      int n;
-                      while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-                      return out.toString("UTF-8");
-                  }
-              }
-
-              public static JSONObject profile(Context c, Tier t) throws Exception {
-                  return new JSONObject(readAsset(c, "presets/performance_profiles.json"))
-                          .getJSONObject("profiles").getJSONObject(t.id);
-              }
-
-              public static List<String> mods(Context c, Tier t) throws Exception {
-                  JSONArray a = profile(c, t).getJSONArray("mods");
-                  List<String> l = new ArrayList<>();
-                  for (int i = 0; i < a.length(); i++) l.add(a.getString(i));
-                  return l;
-              }
-
-              /** Writes RAM + JVM args (and optionally renderer) into the launcher's preferences. */
-              public static void applyToLauncher(Context c, Tier t, boolean applyRenderer) throws Exception {
-                  JSONObject p = profile(c, t);
-                  JSONArray args = p.getJSONArray("jvmArgs");
-                  StringBuilder sb = new StringBuilder();
-                  for (int i = 0; i < args.length(); i++) {
-                      if (i > 0) sb.append(' ');
-                      sb.append(args.getString(i));
-                  }
-                  SharedPreferences.Editor e = launcher(c).edit();
-                  e.putInt("allocation", DeviceProfiler.safeXmxMb(c, p.getInt("xmxMb")));
-                  e.putString("javaArgs", sb.toString());
-                  if (applyRenderer) e.putString("renderer", RendererSelector.recommend(t));
-                  e.apply();
-              }
-
-              public static void writeOptions(Context c, Tier t, File gameDir) throws Exception {
-                  String file = profile(c, t).getString("options");
-                  gameDir.mkdirs();
-                  try (FileOutputStream out = new FileOutputStream(new File(gameDir, "options.txt"))) {
-                      out.write(readAsset(c, "presets/" + file).getBytes("UTF-8"));
-                  }
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/RendererSelector.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/RendererSelector.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.os.Build;
-          import java.util.Locale;
-
-          /** Default renderer by GPU family. IDs follow Pojav-style forks; verify against your build. */
-          public final class RendererSelector {
-              private RendererSelector() {}
-
-              public static final String GL4ES = "opengles2";
-              public static final String ZINK = "vulkan_zink";
-              public static final String ANGLE = "opengles3_desktopgl_angle_vulkan";
-
-              public enum Gpu { ADRENO, MALI, XCLIPSE, POWERVR, UNKNOWN }
-
-              public static Gpu detectGpu() {
-                  StringBuilder sb = new StringBuilder();
-                  sb.append(Build.HARDWARE).append(' ').append(Build.BOARD).append(' ').append(Build.MANUFACTURER);
-                  if (Build.VERSION.SDK_INT >= 31) {
-                      sb.append(' ').append(Build.SOC_MANUFACTURER).append(' ').append(Build.SOC_MODEL);
-                  }
-                  String id = sb.toString().toLowerCase(Locale.ROOT);
-                  if (id.contains("qcom") || id.contains("qualcomm") || id.contains("snapdragon")
-                          || id.contains("sm8") || id.contains("sm7")) return Gpu.ADRENO;
-                  if (id.contains("exynos") || id.contains("s5e")) {
-                      return id.contains("s5e9") ? Gpu.XCLIPSE : Gpu.MALI;
-                  }
-                  if (id.contains("mt6") || id.contains("mediatek") || id.contains("kirin")
-                          || id.contains("tensor")) return Gpu.MALI;
-                  if (id.contains("powervr")) return Gpu.POWERVR;
-                  return Gpu.UNKNOWN;
-              }
-
-              public static String recommend(Tier tier) {
-                  switch (detectGpu()) {
-                      case ADRENO: return tier == Tier.POTATO ? GL4ES : ZINK;
-                      case XCLIPSE: return tier == Tier.MAX_FPS ? ANGLE : GL4ES;
-                      default: return GL4ES;
-                  }
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/Tier.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/Tier.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          public enum Tier {
-              POTATO("potato"), BALANCED("balanced"), MAX_FPS("max_fps");
-              public final String id;
-              Tier(String id) { this.id = id; }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VButton.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VButton.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import java.util.ArrayList;
-          import java.util.List;
-
-          /** One on-screen V button: many keys, each with its own delay and hold time. */
-          public final class VButton {
-              public static final int MODE_SEQUENCE = 0, MODE_LOOP = 1, MODE_HOLD = 2;
-
-              public static final class VKey {
-                  public String name = "W";
-                  public int delayMs = 0;   // wait before this key (after the previous one)
-                  public int holdMs = 50;   // how long this key stays down
-                  public VKey() {}
-                  public VKey(String n, int d, int h) { name = n; delayMs = d; holdMs = h; }
-              }
-
-              public String id = String.valueOf(System.nanoTime());
-              public String name = "Btn";
-              public float x = 0.5f, y = 0.5f;   // 0..1 position on screen
-              public int sizeDp = 56;
-              public int mode = MODE_SEQUENCE;
-              public List<VKey> keys = new ArrayList<>();
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VButtonStore.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VButtonStore.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.content.Context;
-          import org.json.JSONArray;
-          import org.json.JSONObject;
-          import java.io.File;
-          import java.io.FileInputStream;
-          import java.io.FileOutputStream;
-          import java.util.ArrayList;
-          import java.util.List;
-
-          public final class VButtonStore {
-              private VButtonStore() {}
-              private static final String FILE = "v_buttons.json";
-
-              public static List<VButton> load(Context c) {
-                  List<VButton> out = new ArrayList<>();
-                  File f = new File(c.getFilesDir(), FILE);
-                  if (!f.exists()) return out;
-                  try (FileInputStream in = new FileInputStream(f)) {
-                      byte[] data = new byte[(int) f.length()];
-                      int off = 0;
-                      while (off < data.length) { int n = in.read(data, off, data.length - off); if (n < 0) break; off += n; }
-                      JSONArray arr = new JSONObject(new String(data, "UTF-8")).getJSONArray("buttons");
-                      for (int i = 0; i < arr.length(); i++) {
-                          JSONObject o = arr.getJSONObject(i);
-                          VButton b = new VButton();
-                          b.id = o.optString("id", b.id);
-                          b.name = o.optString("name", "Btn");
-                          b.x = (float) o.optDouble("x", 0.5);
-                          b.y = (float) o.optDouble("y", 0.5);
-                          b.sizeDp = o.optInt("size", 56);
-                          b.mode = o.optInt("mode", 0);
-                          JSONArray ks = o.optJSONArray("keys");
-                          if (ks != null) for (int k = 0; k < ks.length(); k++) {
-                              JSONObject ko = ks.getJSONObject(k);
-                              b.keys.add(new VButton.VKey(ko.optString("key", "W"), ko.optInt("delay", 0), ko.optInt("hold", 50)));
-                          }
-                          out.add(b);
-                      }
-                  } catch (Exception ignored) {}
-                  return out;
-              }
-
-              public static void save(Context c, List<VButton> list) {
-                  try {
-                      JSONArray arr = new JSONArray();
-                      for (VButton b : list) {
-                          JSONObject o = new JSONObject();
-                          o.put("id", b.id); o.put("name", b.name); o.put("x", b.x); o.put("y", b.y);
-                          o.put("size", b.sizeDp); o.put("mode", b.mode);
-                          JSONArray ks = new JSONArray();
-                          for (VButton.VKey k : b.keys) {
-                              JSONObject ko = new JSONObject();
-                              ko.put("key", k.name); ko.put("delay", k.delayMs); ko.put("hold", k.holdMs);
-                              ks.put(ko);
-                          }
-                          o.put("keys", ks);
-                          arr.put(o);
-                      }
-                      try (FileOutputStream out = new FileOutputStream(new File(c.getFilesDir(), FILE))) {
-                          out.write(new JSONObject().put("buttons", arr).toString(2).getBytes("UTF-8"));
-                      }
-                  } catch (Exception ignored) {}
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VEditor.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VEditor.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.app.Activity;
-          import android.app.AlertDialog;
-          import android.view.View;
-          import android.widget.ArrayAdapter;
-          import android.widget.Button;
-          import android.widget.EditText;
-          import android.widget.LinearLayout;
-          import android.widget.ScrollView;
-          import android.widget.Spinner;
-          import android.widget.TextView;
-          import android.widget.Toast;
-
-          /** Simple editor for one V button: pick keys from a list and a speed for each key. */
-          final class VEditor {
-              private VEditor() {}
-
-              static final String[] SPEED_LABELS = {"Sangat laju", "Laju", "Biasa", "Perlahan", "Sangat perlahan"};
-              static final int[] SPEED_DELAY = {0, 30, 80, 200, 400};
-              static final int[] SPEED_HOLD = {20, 40, 80, 150, 300};
-              static final String[] SIZE_LABELS = {"Kecil", "Sederhana", "Besar", "Sangat besar"};
-              static final int[] SIZE_DP = {44, 56, 72, 96};
-
-              static int speedIndex(VButton.VKey k) {
-                  int best = 2, bd = Integer.MAX_VALUE;
-                  for (int i = 0; i < SPEED_DELAY.length; i++) {
-                      int d = Math.abs(k.delayMs - SPEED_DELAY[i]) + Math.abs(k.holdMs - SPEED_HOLD[i]);
-                      if (d < bd) { bd = d; best = i; }
-                  }
-                  return best;
-              }
-
-              static int sizeIndex(int dp) {
-                  int best = 1, bd = Integer.MAX_VALUE;
-                  for (int i = 0; i < SIZE_DP.length; i++) {
-                      int d = Math.abs(dp - SIZE_DP[i]);
-                      if (d < bd) { bd = d; best = i; }
-                  }
-                  return best;
-              }
-
-              private static Spinner spinner(Activity a, String[] items, int sel, float weight) {
-                  Spinner s = new Spinner(a);
-                  s.setAdapter(new ArrayAdapter<>(a, android.R.layout.simple_spinner_dropdown_item, items));
-                  s.setSelection(sel);
-                  if (weight > 0) s.setLayoutParams(new LinearLayout.LayoutParams(0, -2, weight));
-                  return s;
-              }
-
-              static void show(final Activity a, final VButton b, final boolean isNew) {
-                  int p = VUi.dp(a, 16);
-                  LinearLayout ll = new LinearLayout(a);
-                  ll.setOrientation(LinearLayout.VERTICAL);
-                  ll.setPadding(p, p, p, p);
-
-                  final EditText name = new EditText(a);
-                  name.setHint("Nama butang");
-                  name.setText(b.name);
-                  name.setSingleLine(true);
-                  ll.addView(name);
-
-                  TextView t1 = new TextView(a);
-                  t1.setText("Saiz butang");
-                  ll.addView(t1);
-                  final Spinner size = spinner(a, SIZE_LABELS, sizeIndex(b.sizeDp), 0);
-                  ll.addView(size);
-
-                  TextView t2 = new TextView(a);
-                  t2.setText("Cara guna");
-                  ll.addView(t2);
-                  final Spinner mode = spinner(a, new String[]{
-                          "Tekan sekali: main semua key ikut turutan",
-                          "Ulang selagi ditekan",
-                          "Tahan semua key selagi ditekan"}, b.mode, 0);
-                  ll.addView(mode);
-
-                  TextView hdr = new TextView(a);
-                  hdr.setText("\nKey  +  kelajuan setiap key");
-                  ll.addView(hdr);
-
-                  final LinearLayout keys = new LinearLayout(a);
-                  keys.setOrientation(LinearLayout.VERTICAL);
-                  ll.addView(keys);
-                  for (VButton.VKey k : b.keys) keys.addView(row(a, keys, k.name, speedIndex(k)));
-
-                  Button addKey = new Button(a);
-                  addKey.setText("+ Tambah key");
-                  addKey.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) { keys.addView(row(a, keys, "W", 2)); }
-                  });
-                  ll.addView(addKey);
-
-                  ScrollView sv = new ScrollView(a);
-                  sv.addView(ll);
-                  final AlertDialog d = new AlertDialog.Builder(a).setTitle("Butang V")
-                          .setView(sv)
-                          .setPositiveButton("Simpan", null)
-                          .setNegativeButton("Batal", null)
-                          .setNeutralButton("Padam", null)
-                          .create();
-                  d.show();
-
-                  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          java.util.List<VButton.VKey> out = new java.util.ArrayList<>();
-                          for (int i = 0; i < keys.getChildCount(); i++) {
-                              Spinner[] f = (Spinner[]) keys.getChildAt(i).getTag();
-                              int sp = f[1].getSelectedItemPosition();
-                              out.add(new VButton.VKey((String) f[0].getSelectedItem(), SPEED_DELAY[sp], SPEED_HOLD[sp]));
-                          }
-                          if (out.isEmpty()) { Toast.makeText(a, "Tambah sekurang-kurangnya satu key", Toast.LENGTH_SHORT).show(); return; }
-                          String nm = name.getText().toString().trim();
-                          b.name = nm.isEmpty() ? "Btn" : nm;
-                          b.sizeDp = SIZE_DP[size.getSelectedItemPosition()];
-                          b.mode = mode.getSelectedItemPosition();
-                          b.keys = out;
-                          VGameOverlay.save(a);
-                          VGameOverlay.rebuild(a);
-                          d.dismiss();
-                      }
-                  });
-                  d.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          VGameOverlay.buttons.remove(b);
-                          VGameOverlay.save(a);
-                          VGameOverlay.rebuild(a);
-                          d.dismiss();
-                      }
-                  });
-                  d.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) { d.dismiss(); }
-                  });
-              }
-
-              private static View row(Activity a, final LinearLayout parent, String keyName, int speed) {
-                  final LinearLayout r = new LinearLayout(a);
-                  r.setOrientation(LinearLayout.HORIZONTAL);
-                  Spinner k = spinner(a, Keys.names(), Keys.indexOf(keyName), 1f);
-                  Spinner sp = spinner(a, SPEED_LABELS, speed, 1.3f);
-                  r.addView(k);
-                  r.addView(sp);
-                  Button x = new Button(a);
-                  x.setText("x");
-                  x.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) { parent.removeView(r); }
-                  });
-                  r.addView(x);
-                  r.setTag(new Spinner[]{k, sp});
-                  return r;
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VGameOverlay.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VGameOverlay.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.app.Activity;
-          import android.util.DisplayMetrics;
-          import android.view.Gravity;
-          import android.view.HapticFeedbackConstants;
-          import android.view.MotionEvent;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import android.widget.FrameLayout;
-          import android.widget.TextView;
-          import java.util.ArrayList;
-          import java.util.List;
-
-          /** Overlay for the game and the controlmap editor: chat bar, V menu button and V buttons. */
-          final class VGameOverlay {
-              private VGameOverlay() {}
-              static final String TAG = "v_overlay_root";
-              static boolean editMode;
-              static List<VButton> buttons = new ArrayList<>();
-              /** Called after buttons change (used by the settings screen to refresh its list). */
-              static Runnable afterChange;
-              private static FrameLayout layer;
-
-              static int dp(Activity a, int v) { return VUi.dp(a, v); }
-
-              static void attach(final Activity a, boolean editor) {
-                  ViewGroup content = a.findViewById(android.R.id.content);
-                  if (content == null || content.findViewWithTag(TAG) != null) return;
-                  FrameLayout root = new FrameLayout(a);
-                  root.setTag(TAG);
-                  editMode = editor;
-
-                  layer = new FrameLayout(a);
-                  root.addView(layer, new FrameLayout.LayoutParams(-1, -1));
-                  layer.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                      @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                          placeAll();
-                      }
-                  });
-
-                  if (!editor) {
-                      ChatBar bar = new ChatBar(a);
-                      DisplayMetrics dm = a.getResources().getDisplayMetrics();
-                      bar.setMaxWidth((int) (dm.widthPixels * 0.7f));
-                      FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-                      blp.topMargin = dp(a, 6);
-                      root.addView(bar, blp);
-                      ChatMirror.bind(bar);
-                  }
-
-                  TextView toggle = new TextView(a);
-                  toggle.setText("V");
-                  toggle.setGravity(Gravity.CENTER);
-                  toggle.setTextColor(0xFFFFFFFF);
-                  toggle.setTextSize(16);
-                  toggle.setBackground(VUi.circle(a, 0x90000000));
-                  VUi.draggable(toggle, new Runnable() { @Override public void run() { VMenu.show(a); } });
-                  root.addView(toggle, new FrameLayout.LayoutParams(dp(a, 40), dp(a, 40), Gravity.TOP | Gravity.END));
-
-                  content.addView(root, new FrameLayout.LayoutParams(-1, -1));
-                  buttons = VButtonStore.load(a);
-                  rebuild(a);
-              }
-
-              static void detach(Activity a) {
-                  ViewGroup content = a.findViewById(android.R.id.content);
-                  if (content != null) {
-                      View v = content.findViewWithTag(TAG);
-                      if (v != null) content.removeView(v);
-                  }
-                  ChatMirror.unbind();
-                  ChatMirror.close();
-                  layer = null;
-              }
-
-              static void rebuild(Activity a) {
-                  if (layer != null) {
-                      layer.removeAllViews();
-                      for (VButton b : buttons) layer.addView(makeButton(a, b));
-                      placeAll();
-                  }
-                  if (afterChange != null) afterChange.run();
-              }
-
-              static void save(Activity a) { VButtonStore.save(a, buttons); }
-
-              private static void placeAll() {
-                  if (layer == null) return;
-                  for (int i = 0; i < layer.getChildCount(); i++) {
-                      View v = layer.getChildAt(i);
-                      if (!(v.getTag() instanceof VButton)) continue;
-                      VButton b = (VButton) v.getTag();
-                      int w = v.getLayoutParams().width;
-                      v.setX(b.x * Math.max(0, layer.getWidth() - w));
-                      v.setY(b.y * Math.max(0, layer.getHeight() - w));
-                  }
-              }
-
-              private static View makeButton(final Activity a, final VButton b) {
-                  final TextView v = new TextView(a);
-                  v.setText(b.name);
-                  v.setGravity(Gravity.CENTER);
-                  v.setTextColor(0xFFFFFFFF);
-                  v.setTextSize(12);
-                  v.setBackground(VUi.circle(a, 0x80303030));
-                  v.setTag(b);
-                  final float base = Math.max(0.2f, ProfileManager.own(a).getInt("v_alpha", 85) / 100f);
-                  final boolean haptic = ProfileManager.own(a).getBoolean("v_haptic", true);
-                  v.setAlpha(base);
-                  int s = dp(a, b.sizeDp);
-                  v.setLayoutParams(new FrameLayout.LayoutParams(s, s));
-                  final MacroRunner runner = new MacroRunner(b);
-                  v.setOnTouchListener(new View.OnTouchListener() {
-                      float lx, ly, moved;
-                      @Override public boolean onTouch(View view, MotionEvent e) {
-                          int act = e.getActionMasked();
-                          if (editMode) {
-                              if (act == MotionEvent.ACTION_DOWN) { lx = e.getRawX(); ly = e.getRawY(); moved = 0; }
-                              else if (act == MotionEvent.ACTION_MOVE) {
-                                  float dx = e.getRawX() - lx, dy = e.getRawY() - ly;
-                                  view.setX(view.getX() + dx); view.setY(view.getY() + dy);
-                                  moved += Math.abs(dx) + Math.abs(dy); lx = e.getRawX(); ly = e.getRawY();
-                              } else if (act == MotionEvent.ACTION_UP) {
-                                  if (moved < dp(a, 8)) {
-                                      VEditor.show(a, b, false);
-                                  } else if (layer != null) {
-                                      int w = view.getLayoutParams().width;
-                                      float fw = Math.max(1, layer.getWidth() - w), fh = Math.max(1, layer.getHeight() - w);
-                                      b.x = Math.min(1f, Math.max(0f, view.getX() / fw));
-                                      b.y = Math.min(1f, Math.max(0f, view.getY() / fh));
-                                      save(a);
-                                  }
-                              }
-                              return true;
-                          }
-                          if (act == MotionEvent.ACTION_DOWN) {
-                              view.setAlpha(base * 0.6f);
-                              if (haptic) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
-                              runner.press();
-                          } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-                              view.setAlpha(base);
-                              runner.release();
-                          }
-                          return true;
-                      }
-                  });
-                  return v;
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VHook.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VHook.java" <<'FL_EOF'
-          package com.vlauncher.mod;
+          echo "== repo =="; git log -1 --format='%H %cd' || true
+          echo "== top-level =="; ls
+          echo "== settings =="; cat settings.gradle* 2>/dev/null | head -60
+          echo "== module: $APP_DIR =="; ls "$APP_DIR"
+          echo "== $APP_DIR/gradle.properties =="; cat "$APP_DIR/gradle.properties" 2>/dev/null | head -60
+          echo "== root gradle.properties =="; cat gradle.properties 2>/dev/null | head -40
+          echo "== module build file (head) =="; cat "$APP_DIR"/build.gradle.kts "$APP_DIR"/build.gradle 2>/dev/null | head -170
+          echo "== manifest =="; cat "$APP_DIR/src/main/AndroidManifest.xml" | head -260
+          echo "== kotlin files (theme/menu/home/splash/main) =="
+          find . -name '*.kt' -not -path './build/*' | grep -iE 'theme|color|menu|splash|mainactivity|home|launcher/|screen' | head -120
+          echo "== theme / color code =="
+          grep -rn "seedColor\|dynamicColor\|ThemeColor\|isDarkTheme\|MaterialKolor\|dynamicColorScheme" --include=*.kt . | head -60
+          echo "== orientation =="
+          grep -rn "requestedOrientation\|screenOrientation" --include=*.kt --include=*.xml . | head -30
+          echo "== storage / folders =="
+          grep -rn "getExternalFilesDir\|\.minecraft\|ExternalStorage" --include=*.kt . | head -40
+          echo "== game menu =="
+          grep -rn "GameMenu\|SpecialMenu\|special_menu\|MenuState\|MenuBox" --include=*.kt . | head -60
+          } > diag.txt 2>&1
+          wc -l diag.txt
+          head -n 400 diag.txt
+
+      - name: Apply V Client (name, logo, animated splash, notice, orientation, folders)
+        run: |
+          set -euo pipefail
+          JD="$APP_DIR/src/main/java/com/vclient/mod"
+          mkdir -p "$JD" "$APP_DIR/src/main/res/mipmap-nodpi"
+          cat > "$JD/VClientInit.java" <<'FL_EOF'
+          package com.vclient.mod;
 
           import android.app.Activity;
           import android.app.Application;
-          import android.content.Intent;
-          import android.os.Bundle;
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.view.Gravity;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import android.widget.FrameLayout;
-          import android.widget.TextView;
-
-          /** Attaches V features to the launcher, the controlmap editor and the game. */
-          public class VHook implements Application.ActivityLifecycleCallbacks {
-              private static final String FPS_TAG = "v_fps_overlay";
-              private static final String LAUNCHER_TAG = "v_launcher_btn";
-              private final Handler handler = new Handler(Looper.getMainLooper());
-
-              static String kind(Activity a) {
-                  String n = a.getClass().getSimpleName();
-                  if (n.equals("GameActivity") || n.equals("MainActivity")) return "game";
-                  if (n.equals("CustomControlsActivity")) return "editor";
-                  if (n.equals("LauncherActivity")) return "launcher";
-                  return "";
-              }
-
-              @Override public void onActivityResumed(final Activity a) {
-                  String k = kind(a);
-                  if (k.isEmpty()) return;
-                  ViewGroup content = a.findViewById(android.R.id.content);
-                  if (content == null) return;
-                  if (k.equals("game")) {
-                      if (ProfileManager.own(a).getBoolean("fps_overlay", false) && content.findViewWithTag(FPS_TAG) == null) {
-                          FpsOverlay o = new FpsOverlay(a);
-                          o.setTag(FPS_TAG);
-                          content.addView(o, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-                      }
-                      GameBoost.apply(a);
-                      if (VPrefs.mode()) {
-                          VGameOverlay.attach(a, false);
-                          long[] delays = {0, 400, 1500, 4000};
-                          for (long d : delays) {
-                              handler.postDelayed(new Runnable() { @Override public void run() { ViewFitter.apply(a); } }, d);
-                          }
-                      }
-                  } else if (k.equals("editor")) {
-                      if (VPrefs.mode()) VGameOverlay.attach(a, true);
-                  } else if (k.equals("launcher")) {
-                      if (content.findViewWithTag(LAUNCHER_TAG) == null) {
-                          TextView v = new TextView(a);
-                          v.setTag(LAUNCHER_TAG);
-                          v.setText("V");
-                          v.setGravity(Gravity.CENTER);
-                          v.setTextColor(0xFFFFFFFF);
-                          v.setTextSize(16);
-                          v.setBackground(VUi.circle(a, 0xCC1F8F52));
-                          VUi.draggable(v, new Runnable() {
-                              @Override public void run() { a.startActivity(new Intent(a, VSettingsActivity.class)); }
-                          });
-                          FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(VUi.dp(a, 44), VUi.dp(a, 44),
-                                  Gravity.END | Gravity.CENTER_VERTICAL);
-                          lp.rightMargin = VUi.dp(a, 8);
-                          content.addView(v, lp);
-                      }
-                  }
-              }
-
-              @Override public void onActivityPaused(Activity a) {
-                  String k = kind(a);
-                  if (k.isEmpty()) return;
-                  ViewGroup content = a.findViewById(android.R.id.content);
-                  if (content != null) {
-                      View v = content.findViewWithTag(FPS_TAG);
-                      if (v != null) content.removeView(v);
-                      View l = content.findViewWithTag(LAUNCHER_TAG);
-                      if (l != null) content.removeView(l);
-                  }
-                  if (k.equals("game") || k.equals("editor")) VGameOverlay.detach(a);
-              }
-
-              @Override public void onActivityCreated(Activity a, Bundle b) {}
-              @Override public void onActivityStarted(Activity a) {}
-              @Override public void onActivityStopped(Activity a) {}
-              @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
-              @Override public void onActivityDestroyed(Activity a) {}
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VInitProvider.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VInitProvider.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.app.Application;
+          import android.content.ComponentName;
           import android.content.ContentProvider;
           import android.content.ContentValues;
           import android.content.Context;
+          import android.content.pm.ActivityInfo;
+          import android.content.pm.PackageManager;
           import android.database.Cursor;
+          import android.graphics.Color;
           import android.net.Uri;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.view.ViewGroup;
+          import android.widget.FrameLayout;
+          import android.widget.TextView;
+          import java.io.File;
 
-          /** Starts automatically with the app (no changes to the launcher's own code needed). */
-          public class VInitProvider extends ContentProvider {
+          /** Starts with the app: creates the game folders and shows the permanent "unofficial" notice. */
+          public class VClientInit extends ContentProvider {
+              private static final String TAG = "vclient_notice";
+              private static String mainClass = "";
+
               @Override public boolean onCreate() {
                   Context c = getContext();
                   if (c == null) return true;
-                  VPrefs.app = c.getApplicationContext() != null ? c.getApplicationContext() : c;
                   try {
-                      if (!ProfileManager.own(c).getBoolean("first_done", false)) {
-                          ProfileManager.applyToLauncher(c, DeviceProfiler.recommend(c), false);
-                          ProfileManager.own(c).edit().putBoolean("first_done", true).apply();
-                      }
-                  } catch (Exception ignored) {}
+                      ActivityInfo ai = c.getPackageManager().getActivityInfo(new ComponentName(c, VSplashActivity.class),
+                              PackageManager.GET_META_DATA);
+                      mainClass = ai.metaData.getString("vclient.main", "");
+                  } catch (Throwable ignored) {}
+                  makeFolders(c);
                   Context app = c.getApplicationContext();
                   if (app instanceof Application) {
-                      ((Application) app).registerActivityLifecycleCallbacks(new VHook());
+                      ((Application) app).registerActivityLifecycleCallbacks(new Application.ActivityLifecycleCallbacks() {
+                          @Override public void onActivityResumed(Activity a) {
+                              if (mainClass.isEmpty() || !a.getClass().getName().equals(mainClass)) return;
+                              ViewGroup content = a.findViewById(android.R.id.content);
+                              if (content == null || content.findViewWithTag(TAG) != null) return;
+                              TextView t = new TextView(a);
+                              t.setTag(TAG);
+                              t.setText("V Client \u00B7 unofficial modified version of Zalith Launcher 2 \u00B7 \u00A9 MovTery (GPL-3.0)");
+                              t.setTextColor(Color.argb(150, 190, 235, 210));
+                              t.setTextSize(9);
+                              t.setPadding(12, 2, 12, 4);
+                              content.addView(t, new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL));
+                          }
+                          @Override public void onActivityCreated(Activity a, Bundle b) {}
+                          @Override public void onActivityStarted(Activity a) {}
+                          @Override public void onActivityPaused(Activity a) {}
+                          @Override public void onActivityStopped(Activity a) {}
+                          @Override public void onActivitySaveInstanceState(Activity a, Bundle b) {}
+                          @Override public void onActivityDestroyed(Activity a) {}
+                      });
                   }
                   return true;
+              }
+
+              /** Folders exist from the first start, nothing to create by hand. */
+              private static void makeFolders(Context c) {
+                  try {
+                      File base = c.getExternalFilesDir(null);
+                      if (base == null) base = c.getFilesDir();
+                      String[] dirs = {".minecraft/versions", ".minecraft/mods", ".minecraft/resourcepacks",
+                              ".minecraft/shaderpacks", ".minecraft/saves", ".minecraft/logs"};
+                      for (String d : dirs) new File(base, d).mkdirs();
+                  } catch (Throwable ignored) {}
               }
 
               @Override public Cursor query(Uri u, String[] p, String s, String[] a, String o) { return null; }
@@ -1738,884 +170,400 @@ jobs:
               @Override public int update(Uri u, ContentValues v, String s, String[] a) { return 0; }
           }
           FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VKeyTap.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VKeyTap.java" <<'FL_EOF'
-          package com.vlauncher.mod;
+          cat > "$JD/VLogoView.java" <<'FL_EOF'
+          package com.vclient.mod;
 
-          import android.os.Handler;
-          import android.os.Looper;
-          import android.os.SystemClock;
-
-          /** Called from the patched CallbackBridge for every key the game receives. */
-          public final class VKeyTap {
-              private VKeyTap() {}
-              private static final Handler H = new Handler(Looper.getMainLooper());
-              private static int lastKey = -1;
-              private static boolean lastDown;
-              private static long lastT;
-
-              public static void tap(final int key, final boolean down) {
-                  if (!VPrefs.mode() || !VPrefs.chat()) return;
-                  long now = SystemClock.uptimeMillis();
-                  // overloads call each other: ignore the identical echo within a few ms
-                  if (key == lastKey && down == lastDown && now - lastT < 6) return;
-                  lastKey = key; lastDown = down; lastT = now;
-                  H.post(new Runnable() { @Override public void run() { ChatMirror.key(key, down); } });
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VMenu.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VMenu.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
-          import android.app.Activity;
-          import android.app.AlertDialog;
-          import android.content.SharedPreferences;
-          import android.view.View;
-          import android.widget.AdapterView;
-          import android.widget.ArrayAdapter;
-          import android.widget.Button;
-          import android.widget.CheckBox;
-          import android.widget.CompoundButton;
-          import android.widget.EditText;
-          import android.widget.LinearLayout;
-          import android.widget.ScrollView;
-          import android.widget.SeekBar;
-          import android.widget.Spinner;
-          import android.widget.TextView;
-          import android.widget.Toast;
-
-          /** The V menu: opened in game, in the controlmap editor and from V Settings. */
-          final class VMenu {
-              private VMenu() {}
-
-              static void show(final Activity a) {
-                  final SharedPreferences sp = ProfileManager.own(a);
-                  String aspect = "Penuh";
-                  String saved = sp.getString("v_aspect", "off");
-                  for (int i = 0; i < ViewFitter.IDS.length; i++) if (ViewFitter.IDS[i].equals(saved)) aspect = ViewFitter.LABELS[i];
-                  final String[] items = {
-                      "Butang V (tambah / ubah)",
-                      "Bar chat: " + (VPrefs.chat() ? "HIDUP" : "MATI"),
-                      "Seret butang V: " + (VGameOverlay.editMode ? "HIDUP" : "MATI"),
-                      "Paparan: " + aspect,
-                      "Boost FPS: " + (sp.getBoolean("v_boost", true) ? "HIDUP" : "MATI"),
-                      "Tutup"
-                  };
-                  new AlertDialog.Builder(a).setTitle("Menu V").setItems(items, new android.content.DialogInterface.OnClickListener() {
-                      @Override public void onClick(android.content.DialogInterface d, int which) {
-                          switch (which) {
-                              case 0: buttons(a); break;
-                              case 1:
-                                  VPrefs.setChat(a, !VPrefs.chat());
-                                  if (!VPrefs.chat()) ChatMirror.close();
-                                  show(a); break;
-                              case 2: VGameOverlay.editMode = !VGameOverlay.editMode; show(a); break;
-                              case 3: aspect(a); break;
-                              case 4: sp.edit().putBoolean("v_boost", !sp.getBoolean("v_boost", true)).apply(); show(a); break;
-                              default: break;
-                          }
-                      }
-                  }).show();
-              }
-
-              private static void buttons(final Activity a) {
-                  java.util.List<String> names = new java.util.ArrayList<>();
-                  names.add("+ Tambah butang V");
-                  for (VButton b : VGameOverlay.buttons) names.add(b.name + "  (" + b.keys.size() + " key)");
-                  new AlertDialog.Builder(a).setTitle("Butang V")
-                      .setItems(names.toArray(new String[0]), new android.content.DialogInterface.OnClickListener() {
-                          @Override public void onClick(android.content.DialogInterface d, int which) {
-                              if (which == 0) {
-                                  VButton nb = new VButton();
-                                  nb.name = "B" + (VGameOverlay.buttons.size() + 1);
-                                  nb.keys.add(new VButton.VKey("W", 80, 80));
-                                  VGameOverlay.buttons.add(nb);
-                                  VGameOverlay.save(a);
-                                  VGameOverlay.rebuild(a);
-                                  VEditor.show(a, nb, true);
-                              } else {
-                                  VEditor.show(a, VGameOverlay.buttons.get(which - 1), false);
-                              }
-                          }
-                      })
-                      .setNegativeButton("Kembali", new android.content.DialogInterface.OnClickListener() {
-                          @Override public void onClick(android.content.DialogInterface d, int w) { show(a); }
-                      }).show();
-              }
-
-              private static void aspect(final Activity a) {
-                  final SharedPreferences sp = ProfileManager.own(a);
-                  int cur = 0;
-                  String saved = sp.getString("v_aspect", "off");
-                  for (int i = 0; i < ViewFitter.IDS.length; i++) if (ViewFitter.IDS[i].equals(saved)) cur = i;
-                  new AlertDialog.Builder(a).setTitle("Paparan (macam PC)")
-                      .setSingleChoiceItems(ViewFitter.LABELS, cur, new android.content.DialogInterface.OnClickListener() {
-                          @Override public void onClick(android.content.DialogInterface d, int which) {
-                              String id = ViewFitter.IDS[which];
-                              d.dismiss();
-                              if (id.equals("custom")) { customRatio(a); return; }
-                              sp.edit().putString("v_aspect", id).apply();
-                              ViewFitter.apply(a);
-                              show(a);
-                          }
-                      }).show();
-              }
-
-              private static void customRatio(final Activity a) {
-                  final EditText et = new EditText(a);
-                  et.setHint("Contoh: 2.0 atau 18:9");
-                  et.setSingleLine(true);
-                  new AlertDialog.Builder(a).setTitle("Nisbah sendiri").setView(et)
-                      .setPositiveButton("OK", new android.content.DialogInterface.OnClickListener() {
-                          @Override public void onClick(android.content.DialogInterface d, int w) {
-                              float r = ViewFitter.parseRatio(et.getText().toString());
-                              if (r < 0) { Toast.makeText(a, "Nisbah tidak sah", Toast.LENGTH_SHORT).show(); return; }
-                              ProfileManager.own(a).edit().putString("v_aspect", "custom").putFloat("v_aspect_custom", r)
-                                  .putString("v_aspect_custom_text", et.getText().toString()).apply();
-                              ViewFitter.apply(a);
-                              show(a);
-                          }
-                      }).setNegativeButton("Batal", null).show();
-              }
-
-              /** Shared option block: view/aspect ratio, boost, V button look. Also used by V Settings. */
-              static LinearLayout options(final Activity a) {
-                  final SharedPreferences sp = ProfileManager.own(a);
-                  LinearLayout ll = new LinearLayout(a);
-                  ll.setOrientation(LinearLayout.VERTICAL);
-
-                  TextView h = new TextView(a);
-                  h.setText("\nView (PC style). Black areas keep working controls.");
-                  ll.addView(h);
-
-                  final Spinner sp1 = new Spinner(a);
-                  sp1.setAdapter(new ArrayAdapter<>(a, android.R.layout.simple_spinner_dropdown_item, ViewFitter.LABELS));
-                  int cur = 0;
-                  String saved = sp.getString("v_aspect", "off");
-                  for (int i = 0; i < ViewFitter.IDS.length; i++) if (ViewFitter.IDS[i].equals(saved)) cur = i;
-                  sp1.setSelection(cur);
-                  ll.addView(sp1);
-
-                  final EditText custom = new EditText(a);
-                  custom.setHint("Custom ratio, e.g. 2.0 or 18:9");
-                  custom.setSingleLine(true);
-                  custom.setText(sp.getString("v_aspect_custom_text", ""));
-                  ll.addView(custom);
-
-                  Button apply = new Button(a);
-                  apply.setText("Apply view");
-                  apply.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          String id = ViewFitter.IDS[sp1.getSelectedItemPosition()];
-                          SharedPreferences.Editor e = sp.edit().putString("v_aspect", id);
-                          if (id.equals("custom")) {
-                              float r = ViewFitter.parseRatio(custom.getText().toString());
-                              if (r < 0) { Toast.makeText(a, "Invalid ratio", Toast.LENGTH_SHORT).show(); return; }
-                              e.putFloat("v_aspect_custom", r).putString("v_aspect_custom_text", custom.getText().toString());
-                          }
-                          e.apply();
-                          ViewFitter.apply(a);
-                          Toast.makeText(a, "View: " + ViewFitter.status, Toast.LENGTH_SHORT).show();
-                      }
-                  });
-                  ll.addView(apply);
-
-                  CheckBox boost = new CheckBox(a);
-                  boost.setText("Boost: highest refresh rate + keep screen on");
-                  boost.setChecked(sp.getBoolean("v_boost", true));
-                  boost.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { sp.edit().putBoolean("v_boost", on).apply(); }
-                  });
-                  ll.addView(boost);
-
-                  CheckBox sus = new CheckBox(a);
-                  sus.setText("Sustained performance (steadier FPS, less heat)");
-                  sus.setChecked(sp.getBoolean("v_sustained", false));
-                  sus.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { sp.edit().putBoolean("v_sustained", on).apply(); }
-                  });
-                  ll.addView(sus);
-
-                  CheckBox hap = new CheckBox(a);
-                  hap.setText("Vibrate on V button press");
-                  hap.setChecked(sp.getBoolean("v_haptic", true));
-                  hap.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { sp.edit().putBoolean("v_haptic", on).apply(); }
-                  });
-                  ll.addView(hap);
-
-                  TextView al = new TextView(a);
-                  al.setText("V button opacity");
-                  ll.addView(al);
-                  SeekBar sb = new SeekBar(a);
-                  sb.setMax(70);
-                  sb.setProgress(sp.getInt("v_alpha", 85) - 30);
-                  sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                      @Override public void onProgressChanged(SeekBar s, int p, boolean u) {}
-                      @Override public void onStartTrackingTouch(SeekBar s) {}
-                      @Override public void onStopTrackingTouch(SeekBar s) {
-                          sp.edit().putInt("v_alpha", s.getProgress() + 30).apply();
-                          VGameOverlay.rebuild(a);
-                      }
-                  });
-                  ll.addView(sb);
-                  return ll;
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VPrefs.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VPrefs.java" <<'FL_EOF'
-          package com.vlauncher.mod;
-
+          import android.animation.ValueAnimator;
           import android.content.Context;
-          import android.content.SharedPreferences;
+          import android.graphics.Canvas;
+          import android.graphics.LinearGradient;
+          import android.graphics.Paint;
+          import android.graphics.Path;
+          import android.graphics.PathMeasure;
+          import android.graphics.Shader;
+          import android.view.View;
+          import android.view.animation.DecelerateInterpolator;
 
-          public final class VPrefs {
-              private VPrefs() {}
-              static Context app;
+          /** Animated V logo: the V draws itself, then the name fades in. */
+          final class VLogoView extends View {
+              private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Paint title = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Paint note = new Paint(Paint.ANTI_ALIAS_FLAG);
+              private final Path full = new Path();
+              private final Path part = new Path();
+              private float draw;   // 0..1: how much of the V is drawn
+              private float fade;   // 0..1: title / notice opacity
+              private float pulse;  // 0..1: slight breathing after the V is complete
 
-              static SharedPreferences sp() { return ProfileManager.own(app); }
-              /** Master switch for the V mode (overlay menu, V buttons, chat bar). */
-              public static boolean mode() { return app != null && sp().getBoolean("v_mode", true); }
-              public static boolean chat() { return app != null && sp().getBoolean("v_chat", true); }
-              public static void setMode(Context c, boolean on) { ProfileManager.own(c).edit().putBoolean("v_mode", on).apply(); }
-              public static void setChat(Context c, boolean on) { ProfileManager.own(c).edit().putBoolean("v_chat", on).apply(); }
+              VLogoView(Context c) {
+                  super(c);
+                  stroke.setStyle(Paint.Style.STROKE);
+                  stroke.setStrokeCap(Paint.Cap.ROUND);
+                  stroke.setStrokeJoin(Paint.Join.ROUND);
+                  glow.setStyle(Paint.Style.STROKE);
+                  glow.setStrokeCap(Paint.Cap.ROUND);
+                  glow.setStrokeJoin(Paint.Join.ROUND);
+                  glow.setColor(0x333DDC84);
+                  title.setColor(0xFFE9FFF3);
+                  title.setTextAlign(Paint.Align.CENTER);
+                  title.setLetterSpacing(0.3f);
+                  title.setFakeBoldText(true);
+                  note.setColor(0xFF8FB9A2);
+                  note.setTextAlign(Paint.Align.CENTER);
+              }
+
+              void play(final Runnable onDone) {
+                  ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+                  a.setDuration(750);
+                  a.setInterpolator(new DecelerateInterpolator());
+                  a.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                      @Override public void onAnimationUpdate(ValueAnimator v) { draw = (float) v.getAnimatedValue(); invalidate(); }
+                  });
+                  a.start();
+                  ValueAnimator f = ValueAnimator.ofFloat(0f, 1f);
+                  f.setStartDelay(600);
+                  f.setDuration(550);
+                  f.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                      @Override public void onAnimationUpdate(ValueAnimator v) { fade = (float) v.getAnimatedValue(); invalidate(); }
+                  });
+                  f.start();
+                  ValueAnimator p = ValueAnimator.ofFloat(0f, 1f);
+                  p.setStartDelay(900);
+                  p.setDuration(1100);
+                  p.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                      @Override public void onAnimationUpdate(ValueAnimator v) { pulse = (float) v.getAnimatedValue(); invalidate(); }
+                  });
+                  p.start();
+                  postDelayed(onDone, 2200);
+              }
+
+              @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+                  super.onSizeChanged(w, h, ow, oh);
+                  float cx = w / 2f, cy = h * 0.38f, s = Math.min(w, h) * 0.26f;
+                  full.reset();
+                  full.moveTo(cx - s * 0.62f, cy - s * 0.66f);
+                  full.lineTo(cx, cy + s * 0.70f);
+                  full.lineTo(cx + s * 0.62f, cy - s * 0.66f);
+                  stroke.setShader(new LinearGradient(0, cy - s, 0, cy + s, 0xFFB5FFD0, 0xFF28C86E, Shader.TileMode.CLAMP));
+                  title.setTextSize(Math.min(w, h) * 0.075f);
+                  note.setTextSize(Math.min(w, h) * 0.032f);
+              }
+
+              @Override protected void onDraw(Canvas c) {
+                  int w = getWidth(), h = getHeight();
+                  c.drawColor(0xFF07100C);
+                  float s = Math.min(w, h) * 0.26f;
+                  float scale = 1f + 0.03f * (float) Math.sin(pulse * Math.PI);
+                  c.save();
+                  c.scale(scale, scale, w / 2f, h * 0.38f);
+                  PathMeasure pm = new PathMeasure(full, false);
+                  part.reset();
+                  pm.getSegment(0, pm.getLength() * draw, part, true);
+                  glow.setStrokeWidth(s * 0.42f);
+                  c.drawPath(part, glow);
+                  stroke.setStrokeWidth(s * 0.22f);
+                  c.drawPath(part, stroke);
+                  c.restore();
+
+                  title.setAlpha((int) (255 * fade));
+                  c.drawText("V CLIENT", w / 2f, h * 0.38f + s * 1.45f, title);
+                  note.setAlpha((int) (200 * fade));
+                  c.drawText("Unofficial modified version of Zalith Launcher 2", w / 2f, h * 0.90f, note);
+                  c.drawText("\u00A9 MovTery \u00B7 GPL-3.0", w / 2f, h * 0.90f + note.getTextSize() * 1.5f, note);
+              }
           }
           FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VSettingsActivity.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VSettingsActivity.java" <<'FL_EOF'
-          package com.vlauncher.mod;
+          cat > "$JD/VSplashActivity.java" <<'FL_EOF'
+          package com.vclient.mod;
 
           import android.app.Activity;
+          import android.content.ComponentName;
           import android.content.Intent;
-          import android.content.SharedPreferences;
-          import android.database.Cursor;
-          import android.net.Uri;
+          import android.content.pm.ActivityInfo;
+          import android.content.pm.PackageManager;
           import android.os.Bundle;
-          import android.provider.OpenableColumns;
           import android.view.View;
-          import android.widget.*;
-          import java.io.ByteArrayOutputStream;
-          import java.io.File;
-          import java.io.FileOutputStream;
-          import java.io.InputStream;
-          import java.util.ArrayList;
-          import java.util.List;
 
-          public class VSettingsActivity extends Activity {
-              private static final int REQ_IMPORT = 77;
-              private EditText ctrlDir;
-              private TextView log;
-              private LinearLayout buttonList;
+          /** First screen of V Client: animated logo + the required "unofficial modified version" notice. */
+          public class VSplashActivity extends Activity {
+              private boolean started;
 
-              @Override protected void onCreate(Bundle s) {
-                  super.onCreate(s);
-                  VPrefs.app = getApplicationContext();
-                  final SharedPreferences own = ProfileManager.own(this);
-                  LinearLayout root = new LinearLayout(this);
-                  root.setOrientation(LinearLayout.VERTICAL);
-                  root.setPadding(40, 40, 40, 40);
-
-                  TextView title = new TextView(this);
-                  title.setText("V Launcher settings");
-                  title.setTextSize(20);
-                  root.addView(title);
-
-                  // ---- V mode ----
-                  final CheckBox vmode = new CheckBox(this);
-                  vmode.setText("V mode (V menu in game and in controlmap editor)");
-                  vmode.setChecked(VPrefs.mode());
-                  vmode.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { VPrefs.setMode(VSettingsActivity.this, on); }
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN
+                          | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                  VLogoView v = new VLogoView(this);
+                  setContentView(v);
+                  v.play(new Runnable() { @Override public void run() { goMain(); } });
+                  v.setOnClickListener(new View.OnClickListener() {
+                      @Override public void onClick(View x) { goMain(); }
                   });
-                  final CheckBox vchat = new CheckBox(this);
-                  vchat.setText("Chat bar at top centre (T or / opens it)");
-                  vchat.setChecked(VPrefs.chat());
-                  vchat.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { VPrefs.setChat(VSettingsActivity.this, on); }
-                  });
-                  final CheckBox fps = new CheckBox(this);
-                  fps.setText("Show FPS overlay in game");
-                  fps.setChecked(own.getBoolean("fps_overlay", false));
-                  fps.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                      @Override public void onCheckedChanged(CompoundButton b, boolean on) { own.edit().putBoolean("fps_overlay", on).apply(); }
-                  });
-                  root.addView(vmode); root.addView(vchat); root.addView(fps);
-
-                  // ---- V buttons (same editor as in game / controlmap editor) ----
-                  TextView hb = new TextView(this);
-                  hb.setText("\nV buttons (multi-key, per-key speed)");
-                  root.addView(hb);
-                  Button addBtn = new Button(this);
-                  addBtn.setText("+ Add V button");
-                  addBtn.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          VButton nb = new VButton();
-                          nb.name = "B" + (VGameOverlay.buttons.size() + 1);
-                          nb.keys.add(new VButton.VKey("W", 0, 50));
-                          VGameOverlay.buttons.add(nb);
-                          VGameOverlay.save(VSettingsActivity.this);
-                          VGameOverlay.rebuild(VSettingsActivity.this);
-                          VEditor.show(VSettingsActivity.this, nb, true);
-                      }
-                  });
-                  root.addView(addBtn);
-                  buttonList = new LinearLayout(this);
-                  buttonList.setOrientation(LinearLayout.VERTICAL);
-                  root.addView(buttonList);
-
-                  // ---- view / boost / look ----
-                  root.addView(VMenu.options(this));
-
-                  // ---- render scale ----
-                  TextView hs = new TextView(this);
-                  hs.setText("\nRender scale (lower = more FPS, applies on next game start)");
-                  root.addView(hs);
-                  final TextView sv = new TextView(this);
-                  final SeekBar scale = new SeekBar(this);
-                  scale.setMax(75);
-                  scale.setProgress(own.getInt("v_scale", 100) - 25);
-                  sv.setText("Scale: " + (scale.getProgress() + 25) + "%");
-                  scale.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-                      @Override public void onProgressChanged(SeekBar sb, int p, boolean u) { sv.setText("Scale: " + (p + 25) + "%"); }
-                      @Override public void onStartTrackingTouch(SeekBar sb) {}
-                      @Override public void onStopTrackingTouch(SeekBar sb) {
-                          int pct = sb.getProgress() + 25;
-                          own.edit().putInt("v_scale", pct).apply();
-                          // Pojav-style key; ignored by launchers that name it differently
-                          ProfileManager.launcher(VSettingsActivity.this).edit().putInt("resolutionRatio", pct).apply();
-                      }
-                  });
-                  root.addView(sv); root.addView(scale);
-
-                  // ---- controlmap import ----
-                  TextView h1 = new TextView(this);
-                  h1.setText("\nImport controlmap (MJ Launcher, PojavLauncher, Zalith Pojav-style)");
-                  root.addView(h1);
-                  ctrlDir = new EditText(this);
-                  ctrlDir.setHint("Controlmap folder");
-                  ctrlDir.setText(own.getString("ctrl_dir", new File(getExternalFilesDir(null), "controlmap").getAbsolutePath()));
-                  root.addView(ctrlDir);
-                  Button imp = new Button(this);
-                  imp.setText("Choose controlmap .json");
-                  imp.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          own.edit().putString("ctrl_dir", ctrlDir.getText().toString().trim()).apply();
-                          Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-                          i.setType("*/*");
-                          i.addCategory(Intent.CATEGORY_OPENABLE);
-                          startActivityForResult(i, REQ_IMPORT);
-                      }
-                  });
-                  root.addView(imp);
-
-                  // ---- performance ----
-                  TextView h2 = new TextView(this);
-                  Tier rec = DeviceProfiler.recommend(this);
-                  h2.setText("\nPerformance  |  RAM " + DeviceProfiler.totalMb(this) + " MB, GPU " + RendererSelector.detectGpu()
-                          + ", recommended: " + rec.id);
-                  root.addView(h2);
-
-                  final RadioGroup group = new RadioGroup(this);
-                  for (Tier t : Tier.values()) {
-                      RadioButton rb = new RadioButton(this);
-                      rb.setText(t.id); rb.setTag(t); rb.setId(View.generateViewId()); rb.setChecked(t == rec);
-                      group.addView(rb);
-                  }
-                  root.addView(group);
-
-                  final EditText version = new EditText(this);
-                  version.setHint("Minecraft version, e.g. 1.20.1");
-                  version.setText(own.getString("mc_version", "1.20.1"));
-                  root.addView(version);
-                  final EditText dir = new EditText(this);
-                  dir.setHint("Game directory");
-                  dir.setText(own.getString("game_dir", new File(getExternalFilesDir(null), ".minecraft").getAbsolutePath()));
-                  root.addView(dir);
-                  final Spinner loader = new Spinner(this);
-                  loader.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item,
-                          new String[]{"fabric", "quilt", "forge", "neoforge"}));
-                  root.addView(loader);
-                  final CheckBox opts = new CheckBox(this);
-                  opts.setText("Write options.txt (overwrites)");
-                  final CheckBox mods = new CheckBox(this);
-                  mods.setText("Install optimization mods");
-                  root.addView(opts); root.addView(mods);
-
-                  log = new TextView(this);
-                  Button apply = new Button(this);
-                  apply.setText("Apply performance profile");
-                  apply.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          final Tier tier = (Tier) group.findViewById(group.getCheckedRadioButtonId()).getTag();
-                          final File gameDir = new File(dir.getText().toString().trim());
-                          final String mc = version.getText().toString().trim();
-                          final String ld = (String) loader.getSelectedItem();
-                          own.edit().putString("mc_version", mc).putString("game_dir", gameDir.getAbsolutePath()).apply();
-                          try {
-                              ProfileManager.applyToLauncher(VSettingsActivity.this, tier, false);
-                              log.setText("Applied " + tier.id + " (RAM + JVM args)\n");
-                              if (opts.isChecked()) {
-                                  ProfileManager.writeOptions(VSettingsActivity.this, tier, gameDir);
-                                  log.append("options.txt written\n");
-                              }
-                              if (mods.isChecked()) {
-                                  installMods(ProfileManager.mods(VSettingsActivity.this, tier), mc, ld, gameDir);
-                              }
-                          } catch (Exception e) { log.setText("Error: " + e.getMessage()); }
-                      }
-                  });
-                  root.addView(apply);
-
-                  // ---- install one mod by Modrinth slug ----
-                  final EditText slug = new EditText(this);
-                  slug.setHint("Mod slug from Modrinth, e.g. sodium");
-                  slug.setSingleLine(true);
-                  root.addView(slug);
-                  Button one = new Button(this);
-                  one.setText("Install this mod");
-                  one.setOnClickListener(new View.OnClickListener() {
-                      @Override public void onClick(View v) {
-                          String sl = slug.getText().toString().trim().toLowerCase();
-                          if (sl.isEmpty()) return;
-                          List<String> l = new ArrayList<>();
-                          l.add(sl);
-                          installMods(l, version.getText().toString().trim(), (String) loader.getSelectedItem(),
-                                  new File(dir.getText().toString().trim()));
-                      }
-                  });
-                  root.addView(one);
-                  root.addView(log);
-
-                  title.setTextColor(0xFF3DDC84);
-                  ScrollView sc = new ScrollView(this);
-                  sc.setBackgroundColor(0xFF0B1410);
-                  sc.addView(root);
-                  setContentView(sc);
               }
 
-              @Override protected void onResume() {
-                  super.onResume();
-                  VGameOverlay.buttons = VButtonStore.load(this);
-                  VGameOverlay.afterChange = new Runnable() { @Override public void run() { refreshList(); } };
-                  refreshList();
-              }
-
-              @Override protected void onPause() {
-                  super.onPause();
-                  VGameOverlay.afterChange = null;
-              }
-
-              private void refreshList() {
-                  if (buttonList == null) return;
-                  buttonList.removeAllViews();
-                  for (final VButton b : VGameOverlay.buttons) {
-                      Button row = new Button(this);
-                      row.setText(b.name + "  (" + b.keys.size() + " keys)");
-                      row.setOnClickListener(new View.OnClickListener() {
-                          @Override public void onClick(View v) { VEditor.show(VSettingsActivity.this, b, false); }
-                      });
-                      buttonList.addView(row);
-                  }
-              }
-
-              private void installMods(final List<String> slugs, final String mc, final String ld, final File gameDir) {
-                  new Thread(new Runnable() {
-                      @Override public void run() {
-                          ModInstaller.install(slugs, mc, ld, new File(gameDir, "mods"), new ModInstaller.Log() {
-                              @Override public void line(final String l) {
-                                  runOnUiThread(new Runnable() { @Override public void run() { log.append(l + "\n"); } });
-                              }
-                          });
-                      }
-                  }).start();
-              }
-
-              @Override protected void onActivityResult(int req, int res, Intent data) {
-                  super.onActivityResult(req, res, data);
-                  if (req != REQ_IMPORT || res != RESULT_OK || data == null || data.getData() == null) return;
-                  Uri uri = data.getData();
+              private void goMain() {
+                  if (started || isFinishing()) return;
+                  started = true;
                   try {
-                      String name = "imported_controlmap.json";
-                      Cursor c = getContentResolver().query(uri, null, null, null, null);
-                      if (c != null) {
-                          try { if (c.moveToFirst()) { int i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i >= 0) name = c.getString(i); } }
-                          finally { c.close(); }
+                      ActivityInfo ai = getPackageManager().getActivityInfo(new ComponentName(this, VSplashActivity.class),
+                              PackageManager.GET_META_DATA);
+                      String main = ai.metaData.getString("vclient.main");
+                      Intent i = new Intent();
+                      i.setClassName(getPackageName(), main);
+                      if (getIntent() != null) {
+                          i.setAction(getIntent().getAction());
+                          i.setData(getIntent().getData());
+                          if (getIntent().getExtras() != null) i.putExtras(getIntent().getExtras());
                       }
-                      ByteArrayOutputStream bo = new ByteArrayOutputStream();
-                      try (InputStream in = getContentResolver().openInputStream(uri)) {
-                          byte[] buf = new byte[8192]; int n;
-                          while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
-                      }
-                      String text = bo.toString("UTF-8");
-                      ControlmapImport.Result r = ControlmapImport.inspect(text);
-                      if (!r.ok) { log.setText("Not imported: " + r.message); return; }
-                      File d = new File(ctrlDir.getText().toString().trim());
-                      d.mkdirs();
-                      File out = new File(d, name.endsWith(".json") ? name : name + ".json");
-                      try (FileOutputStream fo = new FileOutputStream(out)) { fo.write(text.getBytes("UTF-8")); }
-                      log.setText(r.message + "\nImported to " + out.getAbsolutePath()
-                              + "\nOpen it from the game's control settings.");
-                  } catch (Exception e) {
-                      log.setText("Import failed: " + e.getMessage());
+                      startActivity(i);
+                  } catch (Throwable t) {
+                      // nothing to open: stay on the splash
+                      started = false;
+                      return;
                   }
+                  finish();
+                  overridePendingTransition(android.R.anim.fade_in, android.R.anim.fade_out);
               }
           }
           FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/VUi.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/VUi.java" <<'FL_EOF'
-          package com.vlauncher.mod;
+          base64 -d > "$APP_DIR/src/main/res/mipmap-nodpi/vc_icon.png" <<'FL_B64'
+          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
+          AElFTkSuQmCC
+          FL_B64
+          cat > /tmp/patch_vc.py <<'FL_PY'
+          import re, sys, os, glob
+          app_dir, name, pkg_id = sys.argv[1], sys.argv[2], sys.argv[3]
+          man = os.path.join(app_dir, 'src/main/AndroidManifest.xml')
+          s = open(man, encoding='utf-8').read()
 
-          import android.content.Context;
-          import android.graphics.drawable.GradientDrawable;
-          import android.view.MotionEvent;
-          import android.view.View;
+          # ---- namespace (needed to resolve ".Foo" class names) ----
+          ns = None
+          for g in ('build.gradle.kts', 'build.gradle'):
+              gp = os.path.join(app_dir, g)
+              if os.path.exists(gp):
+                  m = re.search(r'namespace\s*=?\s*["\']([^"\']+)["\']', open(gp, encoding='utf-8').read())
+                  if m:
+                      ns = m.group(1); break
+          m = re.search(r'<manifest[^>]*\spackage="([^"]+)"', s)
+          if m and not ns: ns = m.group(1)
+          print('namespace:', ns)
 
-          final class VUi {
-              private VUi() {}
+          def full(n):
+              if n.startswith('.'): return (ns or '') + n
+              if '.' not in n: return (ns or '') + '.' + n
+              return n
 
-              static int dp(Context c, int v) {
-                  return (int) (v * c.getResources().getDisplayMetrics().density + 0.5f);
-              }
+          # ---- find launcher entries, move launcher role to our splash ----
+          main_cls = None
+          main_is_activity = False
+          pat = re.compile(r'<(activity-alias|activity)\b[^>]*?(?:/>|>.*?</\1>)', re.S)
+          def fix(mm):
+              global main_cls, main_is_activity
+              blk = mm.group(0)
+              if 'android.intent.category.LAUNCHER' not in blk:
+                  return blk
+              kind = mm.group(1)
+              tag = re.match(r'<[^>]*>', blk).group(0)
+              nm = re.search(r'android:name="([^"]+)"', tag)
+              tg = re.search(r'android:targetActivity="([^"]+)"', tag)
+              cand = (tg.group(1) if (kind == 'activity-alias' and tg) else (nm.group(1) if nm else None))
+              if cand and not main_cls:
+                  main_cls = full(cand)
+                  main_is_activity = (kind == 'activity')
+              blk = re.sub(r'\s*<category[^>]*android\.intent\.category\.LAUNCHER[^>]*/>', '', blk)
+              return blk
+          s = pat.sub(fix, s)
+          print('main activity:', main_cls)
 
-              static GradientDrawable circle(Context c, int fill) {
-                  GradientDrawable g = new GradientDrawable();
-                  g.setShape(GradientDrawable.OVAL);
-                  g.setColor(fill);
-                  g.setStroke(dp(c, 2), 0xCC3DDC84);
-                  return g;
-              }
+          # ---- orientation on the main activity: allow portrait + landscape ----
+          if main_cls:
+              simple = main_cls[len(ns):] if ns and main_cls.startswith(ns) else main_cls
+              def orient(mm):
+                  blk = mm.group(0)
+                  tag = re.match(r'<[^>]*>', blk).group(0)
+                  nm = re.search(r'android:name="([^"]+)"', tag)
+                  if not nm or full(nm.group(1)) != main_cls or mm.group(1) != 'activity':
+                      return blk
+                  if 'android:screenOrientation=' in tag:
+                      ntag = re.sub(r'android:screenOrientation="[^"]*"', 'android:screenOrientation="fullUser"', tag)
+                  else:
+                      ntag = tag[:-1].rstrip('/') + ' android:screenOrientation="fullUser"' + ('/>' if tag.endswith('/>') else '>')
+                  return blk.replace(tag, ntag, 1)
+              s = pat.sub(orient, s)
 
-              /** Makes a view draggable; a short tap (no drag) runs onTap. */
-              static void draggable(final View v, final Runnable onTap) {
-                  v.setOnTouchListener(new View.OnTouchListener() {
-                      float lx, ly, moved;
-                      @Override public boolean onTouch(View view, MotionEvent e) {
-                          switch (e.getActionMasked()) {
-                              case MotionEvent.ACTION_DOWN: lx = e.getRawX(); ly = e.getRawY(); moved = 0; return true;
-                              case MotionEvent.ACTION_MOVE:
-                                  float dx = e.getRawX() - lx, dy = e.getRawY() - ly;
-                                  view.setX(view.getX() + dx); view.setY(view.getY() + dy);
-                                  moved += Math.abs(dx) + Math.abs(dy); lx = e.getRawX(); ly = e.getRawY();
-                                  return true;
-                              case MotionEvent.ACTION_UP:
-                                  if (moved < dp(view.getContext(), 8)) onTap.run();
-                                  return true;
-                              default: return true;
-                          }
-                      }
-                  });
-              }
-          }
-          FL_EOF
-          mkdir -p "$(dirname "$APP_DIR/src/main/java/com/vlauncher/mod/ViewFitter.java")"
-          cat > "$APP_DIR/src/main/java/com/vlauncher/mod/ViewFitter.java" <<'FL_EOF'
-          package com.vlauncher.mod;
+          # ---- icons + labels ----
+          s = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/vc_icon"', s)
+          s = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/vc_icon"', s)
+          if not re.search(r'<application[^>]*android:icon=', s):
+              s = s.replace('<application', '<application android:icon="@mipmap/vc_icon"', 1)
+          from xml.sax.saxutils import escape
+          attr = escape(name, {'"': '&quot;'})
+          def setlabel(mm):
+              tag = mm.group(0)
+              if re.search(r'android:label="[^"]*"', tag):
+                  return re.sub(r'android:label="[^"]*"', lambda _: 'android:label="%s"' % attr, tag, count=1)
+              return tag[:-1] + ' android:label="%s">' % attr
+          s = re.sub(r'<application\b[^>]*>', setlabel, s, count=1)
 
-          import android.content.Context;
-          import android.content.SharedPreferences;
-          import android.view.SurfaceView;
-          import android.view.TextureView;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import java.util.Map;
-          import java.util.WeakHashMap;
-
-          /**
-           * PC-like view: renders the game in a fixed aspect ratio (e.g. 16:9) centred on screen.
-           * The cut-off parts stay black, and the controls layer (full screen) still works there.
-           */
-          final class ViewFitter {
-              private ViewFitter() {}
-
-              static final String[] IDS = {"off", "16:9", "16:10", "4:3", "21:9", "custom"};
-              static final String[] LABELS = {"Off (full screen)", "16:9", "16:10", "4:3", "21:9", "Custom"};
-              static String status = "not applied";
-
-              private static final Map<View, int[]> ORIG = new WeakHashMap<>();
-              private static final Map<View, Boolean> LISTENING = new WeakHashMap<>();
-
-              static float ratio(Context c) {
-                  SharedPreferences sp = ProfileManager.own(c);
-                  switch (sp.getString("v_aspect", "off")) {
-                      case "16:9": return 16f / 9f;
-                      case "16:10": return 1.6f;
-                      case "4:3": return 4f / 3f;
-                      case "21:9": return 21f / 9f;
-                      case "custom": return sp.getFloat("v_aspect_custom", 16f / 9f);
-                      default: return 0f;
-                  }
-              }
-
-              /** Accepts "2.0" or "18:9". @return ratio or -1 when invalid. */
-              static float parseRatio(String s) {
-                  try {
-                      s = s.trim();
-                      if (s.contains(":")) {
-                          String[] p = s.split(":");
-                          float r = Float.parseFloat(p[0]) / Float.parseFloat(p[1]);
-                          return r > 0.5f && r < 4f ? r : -1f;
-                      }
-                      float r = Float.parseFloat(s);
-                      return r > 0.5f && r < 4f ? r : -1f;
-                  } catch (Exception e) { return -1f; }
-              }
-
-              private static View findGame(View v) {
-                  if (v == null || VGameOverlay.TAG.equals(v.getTag())) return null;
-                  String n = v.getClass().getSimpleName();
-                  if (n.contains("GLSurface") || n.contains("MinecraftGL")) return v;
-                  if (v instanceof ViewGroup) {
-                      ViewGroup g = (ViewGroup) v;
-                      for (int i = 0; i < g.getChildCount(); i++) {
-                          View r = findGame(g.getChildAt(i));
-                          if (r != null) return r;
-                      }
-                  }
-                  if (v instanceof SurfaceView || v instanceof TextureView) return v;
-                  return null;
-              }
-
-              static void apply(android.app.Activity a) {
-                  ViewGroup content = a.findViewById(android.R.id.content);
-                  if (content == null) return;
-                  final View game = findGame(content);
-                  if (game == null || !(game.getParent() instanceof ViewGroup)) { status = "game view not found"; return; }
-                  final ViewGroup parent = (ViewGroup) game.getParent();
-                  final Context c = a;
-                  if (!ORIG.containsKey(game)) {
-                      ViewGroup.LayoutParams lp = game.getLayoutParams();
-                      ORIG.put(game, new int[]{lp.width, lp.height});
-                  }
-                  parent.setBackgroundColor(0xFF000000);
-                  if (!LISTENING.containsKey(parent)) {
-                      LISTENING.put(parent, true);
-                      parent.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
-                          @Override public void onLayoutChange(View v, int l, int t, int r, int b, int ol, int ot, int or, int ob) {
-                              fit(c, game, parent);
-                          }
-                      });
-                  }
-                  fit(c, game, parent);
-              }
-
-              private static void fit(Context c, View game, ViewGroup parent) {
-                  int pw = parent.getWidth(), ph = parent.getHeight();
-                  int[] o = ORIG.get(game);
-                  if (pw == 0 || ph == 0 || o == null) return;
-                  float r = ratio(c);
-                  int w, h;
-                  float tx, ty;
-                  if (r <= 0f) {
-                      w = o[0]; h = o[1]; tx = 0f; ty = 0f; status = "off";
-                  } else {
-                      if ((float) pw / ph > r) { h = ph; w = Math.round(ph * r); }
-                      else { w = pw; h = Math.round(pw / r); }
-                      tx = (pw - w) / 2f; ty = (ph - h) / 2f;
-                      status = "fit " + w + "x" + h + " in " + pw + "x" + ph;
-                  }
-                  ViewGroup.LayoutParams lp = game.getLayoutParams();
-                  if (lp.width != w || lp.height != h) {
-                      lp.width = w; lp.height = h;
-                      game.setLayoutParams(lp);
-                  }
-                  game.setTranslationX(tx);
-                  game.setTranslationY(ty);
-              }
-          }
-          FL_EOF
-          # --- manifest snippet (provider + V settings activity) ---
-          cat > /tmp/v_snip.xml <<'FL_EOF'
+          # ---- add our components ----
+          if main_cls:
+              comp = '''
                   <provider
-                      android:name="com.vlauncher.mod.VInitProvider"
-                      android:authorities="${applicationId}.vlauncher.mod"
+                      android:name="com.vclient.mod.VClientInit"
+                      android:authorities="${applicationId}.vclient"
                       android:exported="false"
                       android:initOrder="100" />
                   <activity
-                      android:name="com.vlauncher.mod.VSettingsActivity"
-                      android:label="V Settings"
-                      android:icon="@mipmap/vl_ic"
+                      android:name="com.vclient.mod.VSplashActivity"
+                      android:label="%s"
+                      android:icon="@mipmap/vc_icon"
                       android:exported="true"
-                      android:theme="@android:style/Theme.DeviceDefault">
+                      android:screenOrientation="fullUser"
+                      android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+                      <meta-data android:name="vclient.main" android:value="%s" />
                       <intent-filter>
                           <action android:name="android.intent.action.MAIN" />
                           <category android:name="android.intent.category.LAUNCHER" />
                       </intent-filter>
                   </activity>
-          FL_EOF
-
-          python3 - "$MANIFEST" <<'FL_PY'
-          import sys
-          p = sys.argv[1]
-          s = open(p, encoding="utf-8").read()
-          snip = open("/tmp/v_snip.xml", encoding="utf-8").read()
-          if "com.vlauncher.mod" not in s:
-              import re
-              s = re.sub(r'android:icon="[^"]*"', 'android:icon="@mipmap/vl_ic"', s)
-              s = re.sub(r'android:roundIcon="[^"]*"', 'android:roundIcon="@mipmap/vl_ic"', s)
-              if not re.search(r'<application[^>]*android:icon=', s):
-                  s = s.replace("<application", '<application android:icon="@mipmap/vl_ic"', 1)
-              s = s.replace("</application>", snip + "    </application>", 1)
-              s = s.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
-              open(p, "w", encoding="utf-8").write(s)
-          if "com.vlauncher.mod" not in open(p, encoding="utf-8").read():
-              sys.exit("manifest patch failed")
-          print("manifest patched")
-          FL_PY
-
-          # --- hook key input: CallbackBridge.sendKeyPress / sendKeyEvent -> VKeyTap (chat bar) ---
-          cat > /tmp/v_patch.py <<'FL_PY'
-          import re, glob
-          files = glob.glob('**/CallbackBridge.java', recursive=True)
-          if not files:
-              print("WARNING: CallbackBridge.java not found, chat bar will not receive keys")
-              raise SystemExit(0)
-          p = files[0]
-          src = open(p, encoding="utf-8").read()
-          print("== key related signatures in", p)
-          for line in src.splitlines():
-              if re.search(r'\bstatic\b.*\b(send\w*|nativeSend\w*)\s*\(', line):
-                  print("   ", line.strip())
-          pat = re.compile(r'((?:public|protected|private)?\s*static\s+(?:final\s+)?(?:synchronized\s+)?(?:void|boolean|int)\s+(sendKeyPress|sendKeyEvent)\s*\(([^)]*)\)\s*(?:throws[^{]*)?\{)')
-          count = [0]
-          def repl(m):
-              head, name, params = m.group(1), m.group(2), m.group(3)
-              parsed = []
-              for x in [x.strip() for x in params.split(',') if x.strip()]:
-                  parts = re.sub(r'\bfinal\b', '', x).split()
-                  if len(parts) < 2:
-                      return head
-                  parsed.append((parts[-2], parts[-1]))
-              key = next((n for t, n in parsed if t == 'int'), None)
-              if key is None:
-                  print("skip", name, "(" + params + ")")
-                  return head
-              down = next((n for t, n in parsed if t == 'boolean'), None)
-              if down is None:
-                  act = next((n for t, n in parsed if t == 'int' and re.search(r'action|state|status', n, re.I)), None)
-                  down = '(%s == 1)' % act if act else 'true'
-              print("patched", name, "(" + params + ") -> key=%s down=%s" % (key, down))
-              count[0] += 1
-              return head + ' try { com.vlauncher.mod.VKeyTap.tap(%s, %s); } catch (Throwable ignored) {}' % (key, down)
-          new = pat.sub(repl, src)
-          if count[0] == 0:
-              print("WARNING: no key method patched, chat bar will not receive keys")
+          ''' % (attr, main_cls)
+              if 'com.vclient.mod' not in s:
+                  s = s.replace('</application>', comp + '    </application>', 1)
+              print('splash installed')
           else:
-              open(p, "w", encoding="utf-8").write(new)
-          print("CallbackBridge patched methods:", count[0])
-          FL_PY
-          python3 /tmp/v_patch.py
-          echo "V Launcher sources added to $APP_DIR"
+              print('WARNING: no launcher activity found; splash not installed')
+          open(man, 'w', encoding='utf-8').write(s)
 
-      - name: Rebrand app (own package ID and name, separate from MJ Launcher)
-        env:
-          APP_NAME: ${{ inputs.app_name || 'V Launcher' }}
-        run: |
-          set -euo pipefail
-          APP_DIR=$(echo "${APP_MODULE#:}" | tr ':' '/')
-          G=$(ls "$APP_DIR"/build.gradle "$APP_DIR"/build.gradle.kts 2>/dev/null | head -n1 || true)
-          [ -n "$G" ] || { echo "app gradle file not found"; exit 1; }
-          echo "Before:"; grep -n "applicationId" "$G" || true
-          sed -i -E "s/(applicationId[[:space:]]*=?[[:space:]]*)\"[^\"]*\"/\1\"com.vlauncher.app\"/" "$G"
-          sed -i -E "s/(applicationId[[:space:]]*=?[[:space:]]*)'[^']*'/\1'com.vlauncher.app'/" "$G"
-          echo "After:"; grep -n "applicationId" "$G" || true
-          grep -q "com.vlauncher.app" "$G" || echo "WARNING: applicationId not changed (defined elsewhere?)"
-          python3 - "$APP_DIR" "$APP_NAME" <<'FL_PY'
-          import re, sys, glob
-          from xml.sax.saxutils import escape
-          app_dir, name = sys.argv[1], sys.argv[2]
-          attr = escape(name, {'"': '&quot;'})
-          mp = app_dir + '/src/main/AndroidManifest.xml'
-          s = open(mp, encoding='utf-8').read()
-          def setlabel(m):
-              tag = m.group(0)
-              if re.search(r'android:label="[^"]*"', tag):
-                  return re.sub(r'android:label="[^"]*"', lambda _: 'android:label="%s"' % attr, tag, count=1)
-              return tag[:-1] + ' android:label="%s">' % attr
-          s = re.sub(r'<application\b[^>]*>', setlabel, s, count=1)
-          s = re.sub(r'<activity\b[^>]*LauncherActivity[^>]*>', setlabel, s, count=1)
-          open(mp, 'w', encoding='utf-8').write(s)
+          # ---- app name + package id from gradle properties / build files ----
+          def patch_props(path):
+              if not os.path.exists(path): return
+              out = []
+              for line in open(path, encoding='utf-8').read().split('\n'):
+                  m = re.match(r'^(\s*)([\w.\-]+)(\s*=\s*)(.*)$', line)
+                  if m and not line.lstrip().startswith('#'):
+                      k, v = m.group(2), m.group(4)
+                      if re.search(r'zalith', v, re.I) and re.search(r'name|title|label', k, re.I):
+                          line = '%s%s%s%s' % (m.group(1), k, m.group(3), name); print('prop', k, '->', name)
+                      elif v.strip() == 'com.movtery.zalithlauncher' and re.search(r'id|package|application', k, re.I):
+                          line = '%s%s%s%s' % (m.group(1), k, m.group(3), pkg_id); print('prop', k, '->', pkg_id)
+                  out.append(line)
+              open(path, 'w', encoding='utf-8').write('\n'.join(out))
+          patch_props(os.path.join(app_dir, 'gradle.properties'))
+          patch_props('gradle.properties')
+
+          for g in ('build.gradle.kts', 'build.gradle'):
+              gp = os.path.join(app_dir, g)
+              if os.path.exists(gp):
+                  t = open(gp, encoding='utf-8').read()
+                  t2 = re.sub(r'(applicationId\s*=?\s*)["\'][^"\']*["\']', lambda mm: '%s"%s"' % (mm.group(1), pkg_id), t)
+                  if t2 != t:
+                      open(gp, 'w', encoding='utf-8').write(t2); print('applicationId ->', pkg_id, 'in', gp)
+                  else:
+                      print('NOTE: applicationId not a literal in', gp, '(maybe set via gradle.properties)')
+
+          # ---- app_name strings ----
           sval = escape(name).replace("'", "\\'")
           n = 0
           for f in glob.glob(app_dir + '/src/main/res/values*/*.xml'):
               t = open(f, encoding='utf-8').read()
-              t2 = re.sub(r'(<string\s+name="app_name"[^>]*>)[^<]*(</string>)', lambda m: m.group(1) + sval + m.group(2), t)
+              t2 = re.sub(r'(<string\s+name="app_name"[^>]*>)[^<]*(</string>)', lambda mm: mm.group(1) + sval + mm.group(2), t)
               if t2 != t:
-                  open(f, 'w', encoding='utf-8').write(t2)
-                  n += 1
-          print('App name set to', name, '| manifest labels + app_name strings in', n, 'files')
+                  open(f, 'w', encoding='utf-8').write(t2); n += 1
+          print('app_name strings patched in', n, 'files')
           FL_PY
-
-      - name: Apply launcher theme
-        env:
-          THEME: ${{ inputs.theme || 'green' }}
-        run: |
-          set -euo pipefail
-          if [ "$THEME" = "none" ]; then echo "Theme: none"; exit 0; fi
-          APP_DIR=$(echo "${APP_MODULE#:}" | tr ':' '/')
-          case "$THEME" in
-            purple) BG=120E1F; BAR=1A1430; ST=0E0A18; OV=2E2450; MINE=C7A6FF; ACC=9B6BFF; PRIM=191330; BTN=2D2354; FLT=1E1838 ;;
-            amoled) BG=000000; BAR=080808; ST=000000; OV=1C1C1C; MINE=6CCBFF; ACC=2EA8FF; PRIM=000000; BTN=14202B; FLT=0B0B0B ;;
-            *)      BG=0B1410; BAR=101C16; ST=0A110D; OV=1E3328; MINE=7CFFB2; ACC=3DDC84; PRIM=0F1F17; BTN=1E3B2C; FLT=14241B ;;
-          esac
-          mkdir -p "$APP_DIR/src/main/res/values-v21"
-          cat > "$APP_DIR/src/main/res/values-v21/vl_theme.xml" <<EOF
-          <?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <color name="background_app">#ff$BG</color>
-              <color name="background_bottom_bar">#ff$BAR</color>
-              <color name="background_status_bar">#ff$ST</color>
-              <color name="background_overlay">#ff$OV</color>
-              <color name="minebutton_color">#ff$MINE</color>
-              <color name="accent_material_dark">#ff$ACC</color>
-              <color name="accent_material_light">#ff$ACC</color>
-              <color name="preference_fallback_accent_color">#ff$ACC</color>
-              <color name="primary_material_dark">#ff$PRIM</color>
-              <color name="primary_dark_material_dark">#ff$ST</color>
-              <color name="button_material_dark">#ff$BTN</color>
-              <color name="background_floating_material_dark">#ff$FLT</color>
-              <color name="background_material_dark">#ff$BG</color>
-              <color name="highlighted_text_material_dark">#66$ACC</color>
-              <color name="ripple_material_dark">#33$ACC</color>
-          </resources>
-          EOF
-          echo "Theme $THEME written:"; cat "$APP_DIR/src/main/res/values-v21/vl_theme.xml"
-
-      - name: Download renderer plugins (Zink, ANGLE)
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p plugins
-          gh release download -R MojoLauncher/ZinkPlugin -p '*.apk' -D plugins --clobber || echo "Zink plugin: not downloaded"
-          gh release download -R MojoLauncher/AnglePlugin -p '*.apk' -D plugins --clobber || echo "ANGLE plugin: not downloaded"
-          ls -l plugins || true
+          python3 /tmp/patch_vc.py "$APP_DIR" "$APP_NAME" "com.vclient.app"
 
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew "${APP_MODULE}:assembleDebug" --stacktrace
+          ABI_ARG=""
+          if [ "${{ inputs.abi || 'arm64-v8a' }}" != "all" ]; then ABI_ARG="-Pandroid.injected.build.abi=${{ inputs.abi || 'arm64-v8a' }}"; fi
+          ./gradlew "${APP_MODULE}:assembleDebug" --stacktrace $ABI_ARG
 
       - name: List built APKs
         run: |
           echo "== APK files =="
           find . -name "*.apk" -not -path "./.git/*" -exec ls -lh {} \;
 
+      - name: Upload diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VClient-diagnostics
+          path: diag.txt
+          if-no-files-found: ignore
+
       - name: Upload APK (artifact)
         uses: actions/upload-artifact@v4
         with:
-          name: VLauncher-debug-apk
+          name: VClient-debug-apk
           path: |
             **/build/outputs/apk/**/*.apk
-            plugins/*.apk
           if-no-files-found: error
 
       - name: Publish APK to Releases (easy download on phone)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: vlauncher-${{ github.run_number }}
-          name: V Launcher build ${{ github.run_number }}
+          tag_name: vclient-${{ github.run_number }}
+          name: V Client build ${{ github.run_number }}
           prerelease: true
           files: |
             **/build/outputs/apk/**/*.apk
-            plugins/*.apk
