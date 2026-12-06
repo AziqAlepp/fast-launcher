@@ -568,10 +568,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          APKS=$(find . -path ./dist -prune -o -name "*.apk" -path "*build/outputs/apk*" -print)
+          echo "== end of build.log =="; tail -n 30 build.log || true
+          echo "== files under build/outputs =="
+          find . -path ./.git -prune -o -path "*/build/outputs/*" -type f -print | head -60 || true
+          APKS=$(find . \( -path ./dist -o -path ./.git \) -prune -o -name "*.apk" -type f -print)
           echo "Built APKs:"; echo "$APKS"
-          PICK=$(echo "$APKS" | grep -i arm64 | head -n1 || true)
-          [ -n "$PICK" ] || PICK=$(echo "$APKS" | grep -i universal | head -n1 || true)
+          PICK=$(echo "$APKS" | grep "/outputs/apk/" | grep -i arm64 | head -n1 || true)
+          [ -n "$PICK" ] || PICK=$(echo "$APKS" | grep "/outputs/apk/" | head -n1 || true)
+          [ -n "$PICK" ] || PICK=$(echo "$APKS" | grep -i arm64 | head -n1 || true)
           [ -n "$PICK" ] || PICK=$(echo "$APKS" | head -n1 || true)
           [ -n "$PICK" ] || { echo "No APK found"; exit 1; }
           cp "$PICK" dist/V-Client.apk
