@@ -99,9 +99,17 @@ jobs:
           grep -rn "getExternalFilesDir\|\.minecraft\|ExternalStorage" --include=*.kt . | head -40
           echo "== game menu =="
           grep -rn "GameMenu\|SpecialMenu\|special_menu\|MenuState\|MenuBox" --include=*.kt . | head -60
+          SRC="$APP_DIR/src/main/java"
+          echo "== ALL SCREEN FILES =="; find "$SRC" -path '*screens*' -name '*.kt' | sort | head -200
+          echo "== SETTINGS SCREENS =="; find "$SRC" -ipath '*settings*' -name '*.kt' | sort | head -60
+          echo "== NAV KEYS =="; grep -rn "NavKey" --include=*.kt "$SRC" | grep -E "object |class " | cut -c1-200 | head -80
+          echo "== TERRACOTTA IN UI =="; grep -rn -i "terracotta" --include=*.kt "$SRC/com/movtery/zalithlauncher/ui" | cut -c1-220 | head -80
+          echo "== THEME DEFAULTS =="; grep -rn "ColorThemeType\|customColor\|colorTheme" --include=*.kt "$SRC" | grep -i "default\|mutableStateOf\|Setting" | cut -c1-220 | head -30
+          echo "== Theme.kt 560-680 =="; sed -n '560,680p' "$SRC/com/movtery/zalithlauncher/ui/theme/Theme.kt"
+          echo "== Menu.kt 90-140 =="; sed -n '90,140p' "$SRC/com/movtery/zalithlauncher/ui/components/Menu.kt"
           } > diag.txt 2>&1
           wc -l diag.txt
-          head -n 400 diag.txt
+          head -n 120 diag.txt
           true
 
       - name: Apply V Client (name, logo, animated splash, notice, orientation, folders)
@@ -585,7 +593,7 @@ jobs:
           { echo "### V Client APK ready"; ls -lh dist/V-Client.apk; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload info (build log + diagnostics)
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: VClient-info
@@ -593,6 +601,25 @@ jobs:
             build.log
             diag.txt
           if-no-files-found: ignore
+
+      - name: Verify APK (and sign it if needed)
+        run: |
+          set -euo pipefail
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          echo "build-tools: $BT"
+          ls -l dist/V-Client.apk
+          unzip -tq dist/V-Client.apk
+          if "$BT/apksigner" verify --verbose dist/V-Client.apk 2>&1 | head -n 12; then
+            echo "Signature OK"
+          fi
+          if ! "$BT/apksigner" verify dist/V-Client.apk >/dev/null 2>&1; then
+            echo "APK is not properly signed -> signing with a debug key"
+            keytool -genkeypair -keystore /tmp/vc.jks -storepass android -keypass android -alias vc -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=V Client"
+            "$BT/zipalign" -f -p 4 dist/V-Client.apk /tmp/aligned.apk
+            "$BT/apksigner" sign --ks /tmp/vc.jks --ks-pass pass:android --key-pass pass:android --out dist/V-Client.apk /tmp/aligned.apk
+            "$BT/apksigner" verify dist/V-Client.apk
+          fi
+          { echo "### APK info"; ("$BT/aapt2" dump badging dist/V-Client.apk 2>/dev/null || "$BT/aapt" dump badging dist/V-Client.apk 2>/dev/null) | grep -E "^package:|sdkVersion|targetSdkVersion|native-code|launchable-activity|application-label:" | head -n 10; } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Upload APK (one file)
         uses: actions/upload-artifact@v4
