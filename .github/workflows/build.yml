@@ -582,9 +582,10 @@ jobs:
           [ -n "$PICK" ] || { echo "No APK found"; exit 1; }
           cp "$PICK" dist/V-Client.apk
           echo "Using: $PICK"; ls -lh dist
+          { echo "### V Client APK ready"; ls -lh dist/V-Client.apk; } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload info (build log + diagnostics)
-        if: always()
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: VClient-info
@@ -592,6 +593,13 @@ jobs:
             build.log
             diag.txt
           if-no-files-found: ignore
+
+      - name: Upload APK (one file)
+        uses: actions/upload-artifact@v4
+        with:
+          name: V-Client-APK
+          path: dist/V-Client.apk
+          if-no-files-found: error
 
       - name: Publish APK to Releases (easy download on phone)
         uses: softprops/action-gh-release@v2
