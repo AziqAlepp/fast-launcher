@@ -551,6 +551,7 @@ jobs:
 
       - name: Build debug APK
         run: |
+          set -o pipefail
           chmod +x gradlew
           ABI_ARG=""
           if [ "${{ inputs.abi || 'arm64-v8a' }}" != "all" ]; then ABI_ARG="-Pandroid.injected.build.abi=${{ inputs.abi || 'arm64-v8a' }}"; fi
@@ -568,6 +569,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
+          echo "== what went wrong =="; grep -n -A15 "What went wrong" build.log | head -60 || true
           echo "== end of build.log =="; tail -n 30 build.log || true
           echo "== files under build/outputs =="
           find . -path ./.git -prune -o -path "*/build/outputs/*" -type f -print | head -60 || true
@@ -581,28 +583,15 @@ jobs:
           cp "$PICK" dist/V-Client.apk
           echo "Using: $PICK"; ls -lh dist
 
-      - name: Upload build log
+      - name: Upload info (build log + diagnostics)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: VClient-build-log
-          path: build.log
+          name: VClient-info
+          path: |
+            build.log
+            diag.txt
           if-no-files-found: ignore
-
-      - name: Upload diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: VClient-diagnostics
-          path: diag.txt
-          if-no-files-found: ignore
-
-      - name: Upload APK (artifact)
-        uses: actions/upload-artifact@v4
-        with:
-          name: VClient-debug-apk
-          path: dist/V-Client.apk
-          if-no-files-found: error
 
       - name: Publish APK to Releases (easy download on phone)
         uses: softprops/action-gh-release@v2
